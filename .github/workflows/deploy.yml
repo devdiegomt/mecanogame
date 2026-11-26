@@ -58,6 +58,16 @@ jobs:
         if: env.SKIP != '1'
         # --ha=false: una sola máquina, porque las salas viven en memoria
         run: flyctl deploy --remote-only --ha=false
+      - name: Comprobar que el juego responde
+        if: env.SKIP != '1'
+        run: |
+          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          # La primera petición despierta la máquina; reintentar mientras arranca
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "https://$APP.fly.dev/health"
+          echo
+          # El ranking usa la base de datos del volumen
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors "https://$APP.fly.dev/api/leaderboard?mode=race"
+          echo
       - name: Dirección del juego
         if: env.SKIP != '1'
         run: |
