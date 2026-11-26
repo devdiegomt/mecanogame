@@ -67,7 +67,10 @@ export class BossView {
   update(room: RoomSnapshot): void {
     this.players = new Map(room.players.map((p) => [p.id, p]));
     if (room.phase === 'countdown' && room.countdownMs !== undefined) this.countdownEnd = performance.now() + room.countdownMs;
-    if (room.phase === 'playing') this.playing = true;
+    if (room.phase === 'playing' && !this.playing) {
+      this.playing = true;
+      if (this.participant) this.box.focus();
+    }
     if (room.bossFight) this.setState(room.bossFight);
     this.tick();
   }

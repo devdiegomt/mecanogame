@@ -62,6 +62,7 @@ export class ConquestView {
     if (room.phase === 'playing' && !this.playing) {
       this.playing = true;
       this.goUntil = performance.now() + 700;
+      if (this.participant) this.box.focus();
     }
     if (room.conquest) this.setState(room.conquest);
     this.tick();

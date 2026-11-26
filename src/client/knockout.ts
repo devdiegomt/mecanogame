@@ -89,7 +89,10 @@ export class KnockoutView {
     if (room.phase === 'countdown' && room.countdownMs !== undefined) {
       this.countdownEnd = performance.now() + room.countdownMs;
     }
-    if (room.phase === 'playing') this.playing = true;
+    if (room.phase === 'playing' && !this.playing) {
+      this.playing = true;
+      if (this.participant) this.box.focus();
+    }
     if (room.knockout) this.setState(room.knockout);
     this.tick();
   }

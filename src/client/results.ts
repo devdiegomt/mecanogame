@@ -65,7 +65,9 @@ export class ResultsView {
       // Juegos nuevos: resultados genéricos con puntuación
       const rows = room.scoreResults;
       const mine = rows.find((r) => r.id === you);
+      const firsts = rows.filter((r) => r.place === 1).length;
       if (room.resultTitle) title = room.resultTitle;
+      else if (mine?.place === 1 && firsts > 1) title = '¡Empate!';
       else if (mine?.place === 1 && rows.length > 1) title = '¡Has ganado!';
       body = rows.map((r, i) => scoreRow(r, i, r.id === you, ratings[r.id])).join('');
     } else if (mode === 'relay') {
