@@ -783,6 +783,9 @@ input {
 @media (max-width: 600px) {
   #app { padding-top: 16px; }
   .modes { grid-template-columns: 1fr; }
+  .race-top { gap: 8px; }
+  .race-top .room-tag { white-space: nowrap; font-size: 0.8rem; }
+  .mode-tag { white-space: nowrap; font-size: 0.68rem; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
   .cell { padding: 10px 2px; font-size: 0.8rem; }
   .field { height: calc(var(--lanes) * 40px + 16px); background-image: repeating-linear-gradient(0deg, transparent 0 39px, var(--border) 39px 40px); }
   .enemy { top: calc(8px + var(--lane) * 40px + 5px); font-size: 0.85rem; left: calc(52px + (1 - var(--p)) * (100% - 140px)); }
