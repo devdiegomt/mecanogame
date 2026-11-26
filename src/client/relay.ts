@@ -86,6 +86,7 @@ export class RelayView {
       this.playing = true;
       this.startLocal = performance.now() - (room.relay?.elapsedMs ?? 0);
       this.goShownUntil = performance.now() + 700;
+      this.wasMyTurn = false; // que al empezar reciba el foco quien tiene el primer tramo
     }
     if (room.relay) this.setState(room.relay);
     this.tick();
@@ -104,8 +105,10 @@ export class RelayView {
         this.typing = { ...initialTyping(), typed: team.typed };
       }
     }
-    if (this.myTurn && !this.wasMyTurn && this.playing) this.box.focus();
-    this.wasMyTurn = this.myTurn;
+    if (this.playing) {
+      if (this.myTurn && !this.wasMyTurn) this.box.focus();
+      this.wasMyTurn = this.myTurn;
+    }
     this.syncLanes();
     this.render();
   }
