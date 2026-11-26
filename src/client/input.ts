@@ -1,4 +1,4 @@
-import { KEY_BACKSPACE, KEY_DELETE_WORD } from '../shared/typing.ts';
+import { KEY_BACKSPACE, KEY_DELETE_WORD, KEY_SUBMIT } from '../shared/typing.ts';
 
 /**
  * Convierte lo que se escribe en un <textarea> oculto en "teclas" para el juego.
@@ -27,7 +27,11 @@ export function attachTypingInput(el: HTMLTextAreaElement, onKeys: (keys: string
       e.preventDefault();
       flush();
       onKeys(e.ctrlKey || e.altKey || e.metaKey ? KEY_DELETE_WORD : KEY_BACKSPACE);
-    } else if (e.key === 'Enter' || e.key === 'Tab') {
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      flush();
+      onKeys(KEY_SUBMIT);
+    } else if (e.key === 'Tab') {
       e.preventDefault();
     }
   };

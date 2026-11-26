@@ -18,6 +18,9 @@ import { BattleGame } from './battle-game.ts';
 import { BossGame } from './boss-game.ts';
 import { ConquestGame } from './conquest-game.ts';
 import { DefenseGame } from './defense-game.ts';
+import { DictationGame } from './dictation-game.ts';
+import { MemoryGame } from './memory-game.ts';
+import { ReflexGame } from './reflex-game.ts';
 import { PotatoGame } from './potato-game.ts';
 import { KnockoutGame } from './knockout-game.ts';
 import { RelayGame } from './relay-game.ts';
@@ -25,6 +28,7 @@ import type { Game, GameHost, GameResults } from './game.ts';
 import { RaceGame } from './race-game.ts';
 import type { Standing, Store } from './store.ts';
 import { TEXTS, pickText } from './texts.ts';
+import { obstacleText } from './words.ts';
 
 /** Algo a lo que se le pueden mandar mensajes (un WebSocket, o un doble en los tests). */
 export interface Connection {
@@ -328,6 +332,18 @@ export class Room {
       case 'relay':
         this.game = new RelayGame(this.host, participants, nextText());
         break;
+      case 'reflex':
+        this.game = new ReflexGame(this.host, participants);
+        break;
+      case 'memory':
+        this.game = new MemoryGame(this.host, participants);
+        break;
+      case 'dictation':
+        this.game = new DictationGame(this.host, participants);
+        break;
+      case 'obstacle':
+        this.game = new RaceGame(this.host, participants, { text: obstacleText() }, 'obstacle');
+        break;
       case 'conquest':
         this.game = new ConquestGame(this.host, participants);
         break;
@@ -344,7 +360,7 @@ export class Room {
         this.game = new BossGame(this.host, participants, this.chooseBoss(participants.map((p) => p.id)));
         break;
       default:
-        this.game = new RaceGame(this.host, participants, nextText(), this.mode);
+        this.game = new RaceGame(this.host, participants, TEXTS[nextText()]!, this.mode);
     }
 
     this.countdownEndsAt = this.now() + COUNTDOWN_MS;
@@ -516,6 +532,9 @@ export class Room {
       delete snap.potato;
       delete snap.defense;
       delete snap.bossFight;
+      delete snap.reflex;
+      delete snap.memory;
+      delete snap.dictation;
       Object.assign(snap, this.results);
       if (this.ratings) snap.ratings = this.ratings;
       if (this.lobbyAt !== null) snap.backToLobbyMs = Math.max(0, this.lobbyAt - this.now());

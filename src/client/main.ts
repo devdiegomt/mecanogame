@@ -14,6 +14,9 @@ import { BattleView } from './battle.ts';
 import { BossView } from './boss.ts';
 import { ConquestView } from './conquest.ts';
 import { DefenseView } from './defense.ts';
+import { DictationView } from './dictation.ts';
+import { MemoryView } from './memory.ts';
+import { ReflexView } from './reflex.ts';
 import { homeView } from './home.ts';
 import { KnockoutView } from './knockout.ts';
 import { lobbyView } from './lobby.ts';
@@ -141,6 +144,15 @@ function onMessage(msg: ServerMessage): void {
     case 'boss':
       if (state.view instanceof BossView) state.view.setState(msg.state);
       return;
+    case 'reflex':
+      if (state.view instanceof ReflexView) state.view.setState(msg.state);
+      return;
+    case 'memory':
+      if (state.view instanceof MemoryView) state.view.setState(msg.state);
+      return;
+    case 'dictation':
+      if (state.view instanceof DictationView) state.view.setState(msg.state);
+      return;
     case 'error': {
       // Si estábamos dentro y la sala ya no existe, el servidor se ha reiniciado
       const lost = msg.code === 'room_not_found' && state.you !== null;
@@ -255,6 +267,7 @@ function createView(key: string, room: RoomSnapshot | null): View {
     case 'race':
     case 'sudden':
     case 'blind':
+    case 'obstacle':
       return new RaceView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
     case 'battle':
       return new BattleView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
@@ -272,6 +285,12 @@ function createView(key: string, room: RoomSnapshot | null): View {
       return new DefenseView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
     case 'boss':
       return new BossView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'reflex':
+      return new ReflexView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'memory':
+      return new MemoryView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
+    case 'dictation':
+      return new DictationView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
     case 'results':
       return new ResultsView(room!, state.you!, ctx);
     case 'ranking':

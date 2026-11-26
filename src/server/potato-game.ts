@@ -3,7 +3,7 @@ import { applyKeys, computeWpm, initialTyping, isFinished, type TypingState } fr
 import type { Game, GameHost, GameResults, KeyMeta } from './game.ts';
 import { pickShortPhrase } from './words.ts';
 
-export const POTATO_LIVES = 3;
+export const POTATO_LIVES = 2;
 export const POTATO_BOOM_MS = 2500;
 /** Mecha secreta: entre estos milisegundos. */
 export const POTATO_FUSE_MIN_MS = 12_000;
@@ -150,6 +150,7 @@ export class PotatoGame implements Game {
       typed: this.typing.typed,
       pass: this.pass,
       lives: this.lives,
+      maxLives: POTATO_LIVES,
       order: this.order,
       boom: this.boom ? { victim: this.boom.victim, leftMs: Math.max(0, this.boom.until - t) } : null,
       fuseMs: this.boom ? 0 : t - this.fuseStartedAt,

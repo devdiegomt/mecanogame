@@ -17,9 +17,13 @@ Batalla) y un ranking con puntuación Elo para cada uno.
 | 👻 **A ciegas** | Una carrera en la que el tramo (3 palabras) que estás escribiendo se oculta en cuanto lo empiezas: hay que leerlo antes y escribirlo de memoria. Los siguientes sí se ven. |
 | 🏴 **Conquista** | Tablero de 16 palabras: quien escribe primero una se queda la casilla y aparece otra (que se puede robar). En 60 s gana quien más puntos tenga: casillas + su grupo de casillas vecinas más grande. |
 | 🔀 **Anagramas** | Aparece una palabra desordenada; el primero que la escribe bien gana el punto. Pistas si nadie acierta. Gana quien llegue a 7 (solo: 10 rondas). |
-| 💣 **Patata caliente** | La bomba pasa por turnos: quien la tiene escribe una frase corta para pasarla. La mecha es secreta; si te explota, pierdes una de tus 3 vidas. Gana el último con vidas. |
+| 💣 **Patata caliente** | La bomba pasa por turnos: quien la tiene escribe una frase corta para pasarla. La mecha es secreta; si te explota, pierdes una de tus 2 vidas. Gana el último con vidas. |
 | 🛡️ **Defensa** | Cooperativo: las palabras avanzan hacia la base y cualquiera puede destruirlas. Oleadas cada vez más duras y 10 vidas compartidas. Su ranking guarda la mejor oleada. |
 | 👑 **Uno contra todos** | Un jugador es el jefe (mucha vida) y el resto, el equipo. Cada palabra del equipo daña al jefe; cada palabra del jefe daña a un miembro por turnos. Las palabras con errores hacen la mitad de daño. El jefe rota; solo, contra un jefe automático. |
+| ⚡ **Reflejos** | Tras un tiempo al azar aparece una palabra; el primero que la escribe gana el punto. Gana quien llegue a 5. Se mide el tiempo de reacción. |
+| 🧠 **Memoria** | Se muestran unas palabras unos segundos, desaparecen y hay que escribirlas de memoria y en orden (Intro para entregar). Un punto por palabra bien colocada y 2 extra al primero que las acierta todas. Cada ronda, una palabra más. |
+| 🎧 **Dictado** | El navegador lee una frase en voz alta (Web Speech, sin coste) y hay que escribirla sin verla. Cuentan las tildes; no las mayúsculas ni los signos. Bonificación por rapidez si se acierta al menos el 90 %. |
+| 🚧 **Obstáculos** | Carrera con un texto generado lleno de trampas: MAYÚSCULAS, números, (paréntesis), ¡signos!, guiones… |
 
 ## Online y ranking
 

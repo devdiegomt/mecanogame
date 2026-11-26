@@ -30,6 +30,15 @@ export const MODE_INFO: Record<GameMode, { icon: string; name: string; desc: str
     desc: 'Uno es el jefe con mucha vida; el resto, el equipo. Cada palabra golpea al bando contrario.',
     hint: 'El jefe rota',
   },
+  reflex: { icon: '⚡', name: 'Reflejos', desc: 'Una palabra aparece de repente: el primero que la escribe gana el punto. Llega a 5.' },
+  memory: { icon: '🧠', name: 'Memoria', desc: 'Mira las palabras, desaparecen… y escríbelas de memoria y en orden.' },
+  dictation: {
+    icon: '🎧',
+    name: 'Dictado',
+    desc: 'Escucha la frase y escríbela sin verla. Las tildes cuentan.',
+    hint: 'Con sonido',
+  },
+  obstacle: { icon: '🚧', name: 'Obstáculos', desc: 'Carrera con trampas: MAYÚSCULAS, números, (paréntesis), ¡signos!…' },
 };
 
 export const QUEUE_INFO: Record<QueueId, { icon: string; name: string }> = {

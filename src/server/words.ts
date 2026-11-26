@@ -128,3 +128,55 @@ export const SHORT_PHRASES = [
 export function pickShortPhrase(): string {
   return pick(SHORT_PHRASES);
 }
+
+/** Palabra corta al azar (Reflejos, Memoria), evitando las indicadas. */
+export function pickShortWord(exclude: readonly string[] = [], minLen = 3, maxLen = 6): string {
+  const pool = ALL_WORDS.filter((w) => w.length >= minLen && w.length <= maxLen && !exclude.includes(w));
+  return pick(pool.length ? pool : ALL_WORDS);
+}
+
+/** Frases para el Dictado: frases cortas y trozos de frase entre signos de puntuación. */
+export const DICTATION_PHRASES = [
+  ...new Set([
+    ...SENTENCES.filter((s) => s.length <= 80),
+    ...TEXTS.flatMap(({ text }) =>
+      text
+        .split(/[;:]\s+|\.\s+/)
+        .map((s) => s.trim().replace(/[,.]$/, ''))
+        .filter((s) => s.length >= 25 && s.length <= 70),
+    ),
+  ]),
+];
+
+export function pickDictationPhrase(used: Set<string>): string {
+  const fresh = DICTATION_PHRASES.filter((p) => !used.has(p));
+  return pick(fresh.length ? fresh : DICTATION_PHRASES);
+}
+
+/**
+ * Texto de la carrera de Obstáculos: palabras sueltas con trampas
+ * (mayúsculas, números, paréntesis, signos…). Todo se puede escribir con
+ * un teclado español.
+ */
+export function obstacleText(words = 22): string {
+  const traps: ((w: string) => string)[] = [
+    (w) => w.toUpperCase(),
+    (w) => w[0]!.toUpperCase() + w.slice(1),
+    (w) => `${2 + Math.floor(Math.random() * 97)} ${w}`,
+    (w) => `(${w})`,
+    (w) => `¡${w}!`,
+    (w) => `¿${w}?`,
+    (w) => `${w},`,
+    (w) => `${w};`,
+    (w) => `"${w}"`,
+    (w) => `${w}-${pickShortWord([w], 3, 5)}`,
+    (w) => `${w}: ${1 + Math.floor(Math.random() * 9)}`,
+  ];
+  const out: string[] = [];
+  for (let i = 0; i < words; i++) {
+    const w = pickShortWord([], 3, 8);
+    out.push(Math.random() < 0.45 ? pick(traps)(w) : w);
+  }
+  const text = out.join(' ');
+  return text[0]!.toUpperCase() + text.slice(1) + '.';
+}

@@ -23,7 +23,7 @@ interface Lane {
 export class RaceView {
   readonly el: HTMLElement;
   private readonly text: string;
-  private readonly mode: 'race' | 'sudden' | 'blind';
+  private readonly mode: 'race' | 'sudden' | 'blind' | 'obstacle';
   private readonly chunks: [number, number][] | undefined;
   private dead = false;
   private typing: TypingState = initialTyping();
@@ -52,7 +52,7 @@ export class RaceView {
     onLeave: () => void,
   ) {
     this.text = room.text!.text;
-    this.mode = room.mode === 'sudden' || room.mode === 'blind' ? room.mode : 'race';
+    this.mode = room.mode === 'sudden' || room.mode === 'blind' || room.mode === 'obstacle' ? room.mode : 'race';
     this.chunks = this.mode === 'blind' ? blindChunks(this.text) : undefined;
     this.participant = room.players.find((p) => p.id === you)?.inGame ?? false;
     const info = MODE_INFO[this.mode];
@@ -61,7 +61,9 @@ export class RaceView {
         ? '<p class="rule-note">🎯 Un solo error y quedas eliminado.</p>'
         : this.mode === 'blind'
           ? '<p class="rule-note">👻 El tramo que escribes se oculta en cuanto lo empiezas: léelo antes.</p>'
-          : '';
+          : this.mode === 'obstacle'
+            ? '<p class="rule-note">🚧 Cuidado con las mayúsculas, los números y los signos.</p>'
+            : '';
 
     this.el = html(`
       <section class="screen race">

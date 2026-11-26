@@ -20,7 +20,11 @@ export type GameMode =
   | 'anagram'
   | 'potato'
   | 'defense'
-  | 'boss';
+  | 'boss'
+  | 'reflex'
+  | 'memory'
+  | 'dictation'
+  | 'obstacle';
 export const GAME_MODES: GameMode[] = [
   'race',
   'battle',
@@ -33,6 +37,10 @@ export const GAME_MODES: GameMode[] = [
   'potato',
   'defense',
   'boss',
+  'reflex',
+  'memory',
+  'dictation',
+  'obstacle',
 ];
 /** Modos cooperativos: no puntúan en el Elo, guardan récord. */
 export const COOP_MODES: GameMode[] = ['defense'];
@@ -40,7 +48,7 @@ export const COOP_MODES: GameMode[] = ['defense'];
 export type QueueId = 'race' | 'battle' | 'mix';
 export const QUEUES: QueueId[] = ['race', 'battle', 'mix'];
 /** Modos que usan la pantalla y las reglas de la carrera. */
-export const RACE_LIKE: GameMode[] = ['race', 'sudden', 'blind'];
+export const RACE_LIKE: GameMode[] = ['race', 'sudden', 'blind', 'obstacle'];
 
 export interface PlayerInfo {
   id: string;
@@ -264,6 +272,7 @@ export interface PotatoSnapshot {
   /** Número de pase (para que las teclas no se apliquen al siguiente). */
   pass: number;
   lives: Record<string, number>;
+  maxLives: number;
   /** Orden de juego (sólo vivos). */
   order: string[];
   /** Pausa tras una explosión: quién explotó y ms que quedan. */
@@ -322,6 +331,60 @@ export interface BossSnapshot {
   target: string | null;
   leftMs: number;
   durationMs: number;
+}
+
+// ---------- Reflejos ----------
+
+export interface ReflexSnapshot {
+  round: number;
+  /** Palabra que hay que escribir (null mientras se espera a que aparezca). */
+  word: string | null;
+  /** Ganador de la ronda que acaba de terminar. */
+  winner: string | null;
+  /** Tiempo de reacción del ganador (ms). */
+  reactionMs: number | null;
+  /** Pausa entre rondas. */
+  pauseMs: number | null;
+  target: number;
+  scores: Record<string, number>;
+  players: PickPlayerState[];
+}
+
+// ---------- Memoria y Dictado (escritura libre) ----------
+
+export interface FreePlayerState {
+  id: string;
+  /** Lo escrito (sólo se envía al mostrar la solución). */
+  text: string | null;
+  length: number;
+  submitted: boolean;
+  /** Puntos de la última ronda (al mostrar la solución). */
+  points: number | null;
+}
+
+export interface MemorySnapshot {
+  round: number;
+  rounds: number;
+  phase: 'show' | 'type' | 'reveal';
+  /** Palabras (sólo mientras se muestran y en la solución). */
+  words: string[] | null;
+  wordCount: number;
+  leftMs: number;
+  phaseMs: number;
+  scores: Record<string, number>;
+  players: FreePlayerState[];
+}
+
+export interface DictationSnapshot {
+  round: number;
+  rounds: number;
+  phase: 'listen' | 'reveal';
+  /** La frase (el cliente la lee en voz alta; se muestra en la solución). */
+  phrase: string;
+  leftMs: number;
+  phaseMs: number;
+  scores: Record<string, number>;
+  players: FreePlayerState[];
 }
 
 // ---------- Resultados genéricos de los juegos nuevos ----------
@@ -414,6 +477,9 @@ export interface RoomSnapshot {
   potato?: PotatoSnapshot;
   defense?: DefenseSnapshot;
   bossFight?: BossSnapshot;
+  reflex?: ReflexSnapshot;
+  memory?: MemorySnapshot;
+  dictation?: DictationSnapshot;
   scoreResults?: ScoreResult[];
   /** Título de los resultados (p. ej. "Oleada 7"), si el modo lo da. */
   resultTitle?: string;
@@ -456,6 +522,9 @@ export type ServerMessage =
   | { t: 'potato'; state: PotatoSnapshot }
   | { t: 'defense'; state: DefenseSnapshot }
   | { t: 'boss'; state: BossSnapshot }
+  | { t: 'reflex'; state: ReflexSnapshot }
+  | { t: 'memory'; state: MemorySnapshot }
+  | { t: 'dictation'; state: DictationSnapshot }
   /** Un jugador ha atacado a otro. `canceled` = palabras que anuló de su propia cola. */
   | { t: 'attack'; from: string; to: string | null; count: number; canceled: number }
   | { t: 'error'; code: ErrorCode; msg: string };

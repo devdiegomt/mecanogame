@@ -13,6 +13,8 @@ export const MAX_OVERFLOW = 10;
 export const KEY_BACKSPACE = '\b';
 /** Carácter de control que representa "borrar la palabra" (Ctrl/Alt+Retroceso). */
 export const KEY_DELETE_WORD = '\x17';
+/** Carácter de control que representa "entregar" (Intro). Los modos que no lo usan lo ignoran. */
+export const KEY_SUBMIT = '\x1d';
 
 export interface TypingState {
   /** Lo que ha escrito el jugador (puede terminar con errores). */

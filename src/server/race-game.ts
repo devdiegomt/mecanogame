@@ -1,4 +1,4 @@
-import type { PlayerProgress, RaceResult, RoomSnapshot } from '../shared/protocol.ts';
+import type { PlayerProgress, RaceResult, RoomSnapshot, TextInfo } from '../shared/protocol.ts';
 import {
   applyKeys,
   computeAccuracy,
@@ -9,7 +9,6 @@ import {
   type TypingState,
 } from '../shared/typing.ts';
 import type { Game, GameHost, GameResults, KeyMeta } from './game.ts';
-import { TEXTS } from './texts.ts';
 
 interface Racer {
   id: string;
@@ -30,7 +29,7 @@ interface Racer {
  * (mismas reglas; lo que cambia es cómo lo muestra el cliente).
  */
 export class RaceGame implements Game {
-  readonly mode: 'race' | 'sudden' | 'blind';
+  readonly mode: 'race' | 'sudden' | 'blind' | 'obstacle';
   private racers = new Map<string, Racer>();
   private startedAt = 0;
   private lastSampleAt = 0;
@@ -41,8 +40,8 @@ export class RaceGame implements Game {
   constructor(
     private readonly host: GameHost,
     players: { id: string; name: string; color: number }[],
-    private readonly textIndex: number,
-    mode: 'race' | 'sudden' | 'blind' = 'race',
+    private readonly info: TextInfo,
+    mode: 'race' | 'sudden' | 'blind' | 'obstacle' = 'race',
   ) {
     this.mode = mode;
     for (const p of players) {
@@ -61,7 +60,7 @@ export class RaceGame implements Game {
   }
 
   private get text(): string {
-    return TEXTS[this.textIndex]!.text;
+    return this.info.text;
   }
 
   start(): void {
@@ -116,7 +115,7 @@ export class RaceGame implements Game {
   }
 
   snapshot(playing: boolean): Partial<RoomSnapshot> {
-    const snap: Partial<RoomSnapshot> = { text: TEXTS[this.textIndex] };
+    const snap: Partial<RoomSnapshot> = { text: this.info };
     if (playing) {
       snap.elapsedMs = this.host.now() - this.startedAt;
       snap.timeLimitMs = this.timeLimitMs;

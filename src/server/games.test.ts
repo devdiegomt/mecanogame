@@ -215,3 +215,100 @@ test('uno contra todos en solitario: contra el jefe automático', () => {
   assert.equal(snap.phase, 'results');
   assert.match(snap.resultTitle!, /jefe/i);
 });
+
+// ---------------- Reflejos, Memoria, Dictado, Obstáculos ----------------
+
+import { KEY_SUBMIT } from '../shared/typing.ts';
+import { DICTATION_ROUNDS } from './dictation-game.ts';
+import { MEMORY_FIRST_BONUS, MEMORY_ROUNDS, memoryShowMs } from './memory-game.ts';
+import { REFLEX_DELAY_MAX, REFLEX_PAUSE_MS, REFLEX_TARGET } from './reflex-game.ts';
+
+test('patata: ahora cada jugador tiene 2 vidas', () => {
+  const { conns } = start(2, 'potato');
+  const st = conns[0]!.last('potato')!.state;
+  assert.equal(POTATO_LIVES, 2);
+  assert.equal(st.maxLives, 2);
+  assert.ok(Object.values(st.lives).every((l) => l === 2));
+});
+
+test('reflejos: lo escrito antes de que aparezca no cuenta; el primero gana', () => {
+  const { room, conns, ids } = start(2, 'reflex');
+  for (let r = 0; r < REFLEX_TARGET; r++) {
+    let st = conns[0]!.last('reflex')!.state;
+    assert.equal(st.word, null, 'al principio no hay palabra');
+    // Escribir a ciegas antes de tiempo no sirve
+    type(room, ids[1]!, 'abc');
+    mock.timers.tick(REFLEX_DELAY_MAX + 200);
+    st = conns[0]!.last('reflex')!.state;
+    assert.ok(st.word);
+    type(room, ids[0]!, st.word!);
+    st = conns[0]!.last('reflex')!.state;
+    assert.equal(st.winner, ids[0]);
+    assert.ok(st.reactionMs! > 0);
+    mock.timers.tick(REFLEX_PAUSE_MS + 200);
+  }
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  assert.equal(snap.scoreResults![0]!.id, ids[0]);
+  assert.match(snap.scoreResults![0]!.extra!, /reacción/);
+});
+
+test('memoria: palabras ocultas al escribir, puntos por acierto y extra al primero', () => {
+  const { room, conns, ids } = start(2, 'memory');
+  let st = conns[0]!.last('memory')!.state;
+  assert.equal(st.phase, 'show');
+  const words = st.words!;
+  assert.equal(words.length, 3);
+  mock.timers.tick(memoryShowMs(3) + 100);
+  st = conns[0]!.last('memory')!.state;
+  assert.equal(st.phase, 'type');
+  assert.equal(st.words, null, 'no se ven mientras se escribe');
+
+  type(room, ids[0]!, words.join(' '));
+  room.handleKeys(ids[0]!, KEY_SUBMIT, 0);
+  type(room, ids[1]!, `${words[0]} xx ${words[2]}`);
+  room.handleKeys(ids[1]!, KEY_SUBMIT, 0);
+  st = conns[0]!.last('memory')!.state;
+  assert.equal(st.phase, 'reveal', 'si entregan todos, se corrige ya');
+  assert.equal(st.scores[ids[0]!], 3 + MEMORY_FIRST_BONUS);
+  assert.equal(st.scores[ids[1]!], 2);
+
+  for (let i = 0; i < 200 && conns[0]!.room.phase === 'playing'; i++) mock.timers.tick(1000);
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  assert.equal(snap.scoreResults![0]!.id, ids[0]);
+  assert.ok(MEMORY_ROUNDS >= 5);
+});
+
+test('dictado: se puntúa el parecido con la frase', () => {
+  const { room, conns, ids } = start(2, 'dictation');
+  let st = conns[0]!.last('dictation')!.state;
+  const phrase = st.phrase;
+  type(room, ids[0]!, phrase);
+  room.handleKeys(ids[0]!, KEY_SUBMIT, 0);
+  type(room, ids[1]!, phrase.slice(0, Math.floor(phrase.length / 2)));
+  room.handleKeys(ids[1]!, KEY_SUBMIT, 0);
+  st = conns[0]!.last('dictation')!.state;
+  assert.equal(st.phase, 'reveal');
+  const a = st.players.find((p) => p.id === ids[0])!;
+  const b = st.players.find((p) => p.id === ids[1])!;
+  assert.ok(a.points! >= 100, 'perfecto + bonificación por rapidez');
+  assert.ok(b.points! < 70);
+  assert.equal(a.text, phrase);
+
+  for (let i = 0; i < 400 && conns[0]!.room.phase === 'playing'; i++) mock.timers.tick(1000);
+  assert.equal(conns[0]!.room.phase, 'results');
+  assert.equal(conns[0]!.room.scoreResults![0]!.id, ids[0]);
+  assert.ok(DICTATION_ROUNDS >= 3);
+});
+
+test('obstáculos: carrera con texto generado lleno de trampas', () => {
+  const { room, conns, ids } = start(1, 'obstacle');
+  const text = conns[0]!.room.text!.text;
+  assert.ok(/[A-ZÁÉÍÓÚÑ0-9(¡¿"]/.test(text), 'tiene trampas');
+  for (const ch of text) {
+    mock.timers.tick(60);
+    room.handleKeys(ids[0]!, ch, 0);
+  }
+  assert.equal(conns[0]!.room.phase, 'results');
+});

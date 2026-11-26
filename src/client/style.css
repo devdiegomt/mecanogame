@@ -762,6 +762,35 @@ input {
 .boss-current .bad { color: var(--err); background: var(--err-bg); border-radius: 3px; }
 .next-words { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; font-family: var(--mono); color: var(--muted); }
 
+/* ---------- Reflejos, Memoria y Dictado ---------- */
+
+.reflex-card { text-align: center; padding: 34px 12px; }
+.reflex-word { font-family: var(--mono); font-size: clamp(2.2rem, 10vw, 3.6rem); font-weight: 800; color: var(--accent); animation: pop 0.18s ease-out; }
+.reflex-word.waiting { color: var(--muted); font-size: 1.4rem; font-weight: 600; animation: none; }
+.reflex-word .ready { animation: breathe 1.2s ease-in-out infinite; display: inline-block; }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } }
+@keyframes breathe { 50% { opacity: 0.4; } }
+
+.memory-card, .dictation-card { text-align: center; display: grid; gap: 10px; padding: 22px 12px; min-height: 120px; align-content: center; }
+.memory-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.mem-word {
+  font-family: var(--mono); font-size: clamp(1.1rem, 4vw, 1.5rem); font-weight: 700; padding: 6px 12px;
+  background: var(--surface-2); border: 2px solid var(--border); border-radius: 10px; display: inline-flex; flex-direction: column;
+  animation: drop-in 0.25s ease backwards; animation-delay: calc(var(--i, 0) * 70ms);
+}
+.mem-word.hidden { color: var(--faint); min-width: 3.5em; }
+.mem-word.ok { border-color: var(--ok); color: var(--ok); }
+.mem-word.bad { border-color: var(--err); color: var(--err); }
+.mem-word small, .diff small { font-size: 0.7em; color: var(--muted); text-decoration: line-through; font-weight: 500; }
+.free-box .text { text-align: left; font-size: clamp(1rem, 3.4vw, 1.3rem); }
+.submit-row { display: flex; justify-content: center; }
+.score-chip .plus { color: var(--ok); font-weight: 700; margin-left: 2px; }
+.dictation-card .listen { justify-self: center; font-size: 1.1rem; }
+.dictation-reveal .phrase { font-size: 1.15rem; font-weight: 600; }
+.diff { font-family: var(--mono); line-height: 2; }
+.diff .ok { color: var(--ok); }
+.diff .bad { color: var(--err); background: var(--err-bg); border-radius: 4px; padding: 0 3px; display: inline-flex; flex-direction: column; line-height: 1.3; vertical-align: middle; }
+
 /* ---------- Aviso de conexión ---------- */
 
 .banner {

@@ -122,7 +122,7 @@ export class PotatoView {
             style="--c:${colorOf(p?.color ?? 0)}; --heat:${heat.toFixed(2)}">
           <span class="bomb" aria-hidden="true">${holder ? '💣' : lives === 0 ? '💀' : ''}</span>
           <b>${esc(p?.name ?? '¿?')}${id === this.you ? ' <small>(tú)</small>' : ''}</b>
-          <span class="hearts">${'❤️'.repeat(lives)}${'🖤'.repeat(Math.max(0, 3 - lives))}</span>
+          <span class="hearts">${'❤️'.repeat(lives)}${'🖤'.repeat(Math.max(0, st.maxLives - lives))}</span>
           <small class="muted">${st.passes[id] ?? 0} pases</small>
         </div>`;
       })
