@@ -76,10 +76,13 @@ src/
 
 ### Automático con GitHub Actions (recomendado, sin instalar nada)
 
-Cada push a la rama principal pasa los tests y despliega en Fly.io
-(`.github/workflows/deploy.yml`). Sólo hay que configurarlo una vez:
+Cada push pasa los tests. El despliegue (que reinicia el servidor y corta las partidas en curso) se
+hace al hacer push a `main` o a mano desde **Actions → Tests y despliegue → Run workflow**
+(`.github/workflows/deploy.yml`). El flujo **Ver registros del servidor** muestra los últimos registros
+y el estado de la máquina. Sólo hay que configurarlo una vez:
 
-1. Crea una cuenta en [fly.io](https://fly.io) (pedirá una tarjeta cuando se acabe el crédito de prueba).
+1. Crea una cuenta en [fly.io](https://fly.io) y **añade una tarjeta**: en modo de prueba Fly apaga la
+   máquina cada 5 minutos, y con ella se pierden las partidas en curso.
 2. En el panel de Fly.io, ve a **Tokens** y crea un token de **organización** (`personal`).
    Cópialo entero (empieza por `FlyV1`).
 3. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**,

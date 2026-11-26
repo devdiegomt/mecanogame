@@ -141,12 +141,17 @@ function onMessage(msg: ServerMessage): void {
     case 'boss':
       if (state.view instanceof BossView) state.view.setState(msg.state);
       return;
-    case 'error':
+    case 'error': {
+      // Si estábamos dentro y la sala ya no existe, el servidor se ha reiniciado
+      const lost = msg.code === 'room_not_found' && state.you !== null;
       net.close();
       resetRoom();
-      state.error = msg.msg;
+      state.error = lost
+        ? 'El servidor se ha reiniciado y la partida se ha perdido. Crea otra sala o busca partida.'
+        : msg.msg;
       render();
       return;
+    }
   }
 }
 

@@ -364,8 +364,14 @@ export class Room {
 
   private tick(): void {
     if (this.phase !== 'playing' || !this.game) return;
-    this.game.tick();
-    this.checkGameEnd();
+    try {
+      this.game.tick();
+      this.checkGameEnd();
+    } catch (err) {
+      // Si un modo falla, se cierra esa partida sin afectar al resto de salas
+      console.error(`Error en la partida de la sala ${this.code} (${this.mode})`, err);
+      this.backToLobby();
+    }
   }
 
   private checkGameEnd(): void {

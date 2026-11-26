@@ -106,9 +106,12 @@ const server = createServer((req, res) => {
     res.end();
   });
 });
+// Peticiones HTTP mal formadas o cortadas: cerrar sin tumbar el servidor
+server.on('clientError', (_err, socket) => socket.destroy());
 
 const rooms = new RoomManager(store);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4 * 1024 });
+wss.on('error', (err) => console.error('Error del servidor WebSocket', err));
 
 interface Session {
   room: Room | null;
@@ -131,10 +134,27 @@ wss.on('connection', (ws: WebSocket) => {
     session.alive = true;
   });
 
+  // Sin esto, un error de conexión (móvil que pierde cobertura, mensaje
+  // demasiado grande…) haría que la librería lanzara la excepción y se
+  // cayera el servidor entero
+  ws.on('error', (err) => {
+    console.warn('Error en una conexión:', (err as Error).message);
+    ws.terminate();
+  });
+
   ws.on('message', (data) => {
+    try {
+      handleMessage(data);
+    } catch (err) {
+      // Un fallo al procesar un mensaje no debe tumbar el servidor
+      console.error('Error procesando un mensaje', err);
+    }
+  });
+
+  const handleMessage = (data: unknown) => {
     let msg: ClientMessage;
     try {
-      msg = JSON.parse(data.toString());
+      msg = JSON.parse(String(data));
     } catch {
       return conn.send({ t: 'error', code: 'bad_message', msg: 'Mensaje no válido' });
     }
@@ -195,7 +215,7 @@ wss.on('connection', (ws: WebSocket) => {
         session.playerId = null;
         return;
     }
-  });
+  };
 
   ws.on('close', () => {
     if (session.room && session.playerId) session.room.disconnect(session.playerId, conn);
@@ -232,4 +252,8 @@ function shutdown(): void {
   setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on('SIGTERM', shutdown);
+
+// Último recurso: registrar el fallo en vez de caerse y echar a todos de sus partidas
+process.on('uncaughtException', (err) => console.error('Excepción no controlada', err));
+process.on('unhandledRejection', (err) => console.error('Promesa rechazada sin controlar', err));
 process.on('SIGINT', shutdown);
