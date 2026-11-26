@@ -1,0 +1,30 @@
+name: Ver registros del servidor
+
+# Muestra los últimos registros y el estado de las máquinas en Fly.io.
+on:
+  workflow_dispatch:
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Estado
+        run: |
+          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          flyctl status --app "$APP" || true
+          flyctl machine list --app "$APP" || true
+      - name: Eventos de las máquinas (reinicios, OOM…)
+        run: |
+          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          for id in $(flyctl machine list --app "$APP" --json | grep -o '"id": *"[^"]*"' | head -5 | sed -E 's/.*"([^"]*)"$/\1/'); do
+            echo "== Máquina $id"
+            flyctl machine status "$id" --app "$APP" --display-config=false || true
+          done
+      - name: Registros recientes
+        run: |
+          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          flyctl logs --app "$APP" --no-tail | tail -n 400 || true
