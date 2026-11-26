@@ -1,11 +1,28 @@
+import type { GameMode, QueueId } from '../shared/protocol.ts';
+
 /** Pequeñas utilidades de interfaz. */
 
 export const PLAYER_COLORS = ['#f43f5e', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
 
-export const MODE_INFO = {
+export const MODE_INFO: Record<GameMode, { icon: string; name: string; desc: string; hint?: string }> = {
   race: { icon: '🏁', name: 'Carrera', desc: 'Todos escriben el mismo texto. Gana quien termine primero.' },
   battle: { icon: '⚔️', name: 'Batalla', desc: 'Vacía tu columna y ataca con combos. Gana el último en pie.' },
-} as const;
+  knockout: { icon: '💀', name: 'Eliminatoria', desc: 'Rondas de frases cortas. El más lento de cada ronda queda fuera.' },
+  sudden: { icon: '🎯', name: 'Muerte súbita', desc: 'Una carrera en la que un solo error te elimina.' },
+  relay: {
+    icon: '🤝',
+    name: 'Relevos',
+    desc: 'Dos equipos. Os turnáis los tramos del texto: gana el primer equipo en terminar.',
+    hint: 'Mejor con 4 o más',
+  },
+  blind: { icon: '👻', name: 'A ciegas', desc: 'El tramo que escribes se oculta al empezarlo: léelo antes y escríbelo de memoria.' },
+};
+
+export const QUEUE_INFO: Record<QueueId, { icon: string; name: string }> = {
+  race: { icon: '🏁', name: 'Carrera' },
+  battle: { icon: '⚔️', name: 'Batalla' },
+  mix: { icon: '🎲', name: 'Variado' },
+};
 
 export function colorOf(index: number): string {
   return PLAYER_COLORS[index % PLAYER_COLORS.length]!;

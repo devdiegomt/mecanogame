@@ -12,7 +12,7 @@ import {
 } from '../shared/battle.ts';
 import type { BattlePlayerState, BattleResult, BattleSnapshot, RoomSnapshot } from '../shared/protocol.ts';
 import { computeWpm } from '../shared/typing.ts';
-import type { Game, GameHost, GameResults } from './game.ts';
+import type { Game, GameHost, GameResults, KeyMeta } from './game.ts';
 import { pickBattleWord, pickGarbageWord } from './words.ts';
 
 interface Incoming {
@@ -85,7 +85,7 @@ export class BattleGame implements Game {
     this.nextSpawnAt = this.startedAt + spawnInterval(0);
   }
 
-  handleKeys(playerId: string, keys: string, seq: number): void {
+  handleKeys(playerId: string, keys: string, { seq }: KeyMeta): void {
     const f = this.fighters.get(playerId);
     if (!f) return;
     if (Number.isInteger(seq) && seq > f.ack) f.ack = seq;

@@ -15,6 +15,8 @@ import { eloUpdate } from './rating.ts';
 export interface Standing {
   profileId: string;
   wpm: number;
+  /** Puesto (1 = primero). Iguales = empate (p. ej. compañeros de equipo). Por defecto, el orden. */
+  rank?: number;
 }
 
 function hashSecret(secret: string): Buffer {
@@ -113,7 +115,11 @@ export class Store {
     if (standings.length < 2) return changes;
 
     const before = standings.map((s) => this.stats(s.profileId, mode));
-    const after = eloUpdate(before.map((b) => b.rating));
+    const ranks = standings.map((s, i) => s.rank ?? i + 1);
+    const after = eloUpdate(
+      before.map((b) => b.rating),
+      ranks,
+    );
     const now = Date.now();
 
     this.db.exec('BEGIN');
@@ -132,8 +138,8 @@ export class Store {
       );
       standings.forEach((s, i) => {
         const wpm = Math.round(s.wpm);
-        upsert.run(s.profileId, mode, after[i]!, i === 0 ? 1 : 0, wpm);
-        insertPlayer.run(matchId, s.profileId, i + 1, wpm, before[i]!.rating, after[i]!);
+        upsert.run(s.profileId, mode, after[i]!, ranks[i] === 1 ? 1 : 0, wpm);
+        insertPlayer.run(matchId, s.profileId, ranks[i]!, wpm, before[i]!.rating, after[i]!);
         changes.set(s.profileId, { before: before[i]!.rating, after: after[i]! });
       });
       this.db.exec('COMMIT');

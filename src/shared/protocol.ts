@@ -9,8 +9,13 @@ export const ROOM_CODE_LENGTH = 4;
 export const COUNTDOWN_MS = 3000;
 
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'results';
-export type GameMode = 'race' | 'battle';
-export const GAME_MODES: GameMode[] = ['race', 'battle'];
+export type GameMode = 'race' | 'battle' | 'knockout' | 'sudden' | 'relay' | 'blind';
+export const GAME_MODES: GameMode[] = ['race', 'battle', 'knockout', 'sudden', 'relay', 'blind'];
+/** Colas de emparejamiento: un modo concreto o "variado" (cambia en cada partida). */
+export type QueueId = 'race' | 'battle' | 'mix';
+export const QUEUES: QueueId[] = ['race', 'battle', 'mix'];
+/** Modos que usan la pantalla y las reglas de la carrera. */
+export const RACE_LIKE: GameMode[] = ['race', 'sudden', 'blind'];
 
 export interface PlayerInfo {
   id: string;
@@ -33,6 +38,8 @@ export interface PlayerProgress {
   acc: number;
   /** Puesto de llegada (1 = primero) o null si no ha terminado. */
   place: number | null;
+  /** Muerte súbita: eliminado por un error. */
+  dead?: boolean;
 }
 
 export interface RaceResult {
@@ -47,6 +54,8 @@ export interface RaceResult {
   pos: number;
   /** PPM medidos cada segundo, para la gráfica. */
   samples: number[];
+  /** Muerte súbita: eliminado por un error. */
+  dead?: boolean;
 }
 
 export interface TextInfo {
@@ -94,6 +103,84 @@ export interface BattleResult {
 
 // ---------- Sala ----------
 
+// ---------- Eliminatoria ----------
+
+export interface KnockoutPlayerState {
+  id: string;
+  /** Caracteres correctos en la frase de esta ronda. */
+  pos: number;
+  finished: boolean;
+  alive: boolean;
+  place: number | null;
+}
+
+export interface KnockoutSnapshot {
+  round: number;
+  phrase: string;
+  /** Milisegundos que quedan de ronda (0 en la pausa). */
+  roundLeftMs: number;
+  roundLimitMs: number;
+  /** Pausa entre rondas: milisegundos que quedan, o null si se está jugando. */
+  intermissionMs: number | null;
+  /** Eliminados en la última ronda. */
+  lastOut: string[];
+  players: KnockoutPlayerState[];
+}
+
+export interface KnockoutResult {
+  id: string;
+  name: string;
+  color: number;
+  place: number | null;
+  /** Rondas superadas. */
+  rounds: number;
+  wpm: number;
+  acc: number;
+  /** PPM de cada ronda superada, para la gráfica. */
+  samples: number[];
+}
+
+// ---------- Relevos ----------
+
+export const TEAM_NAMES = ['Rojo', 'Azul'];
+
+export interface RelayTeamState {
+  id: number;
+  members: string[];
+  /** Tramo actual (0..segments.length-2). */
+  segment: number;
+  /** Lo escrito en el tramo actual. */
+  typed: string;
+  /** Caracteres correctos en total. */
+  pos: number;
+  /** Quién tiene el turno. */
+  active: string | null;
+  finishedAtMs: number | null;
+  place: number | null;
+}
+
+export interface RelaySnapshot {
+  text: string;
+  /** Inicio de cada tramo, más el final del texto. */
+  segments: number[];
+  teams: RelayTeamState[];
+  elapsedMs: number;
+  timeLimitMs: number;
+}
+
+export interface RelayResult {
+  id: string;
+  name: string;
+  color: number;
+  team: number;
+  /** Puesto del equipo (los compañeros empatan). */
+  rank: number;
+  chars: number;
+  wpm: number;
+  acc: number;
+  teamTimeMs: number | null;
+}
+
 // ---------- Ranking ----------
 
 export const INITIAL_RATING = 1000;
@@ -128,6 +215,8 @@ export interface RoomSnapshot {
   mode: GameMode;
   /** Sala pública (emparejamiento): sin "listo", empieza sola. */
   public: boolean;
+  /** Cola de emparejamiento de la sala pública. */
+  queue?: QueueId;
   players: PlayerInfo[];
   /** Sala pública: milisegundos para que empiece la partida. */
   autoStartMs?: number;
@@ -150,6 +239,14 @@ export interface RoomSnapshot {
   // Batalla
   battle?: BattleSnapshot;
   battleResults?: BattleResult[];
+
+  // Eliminatoria
+  knockout?: KnockoutSnapshot;
+  knockoutResults?: KnockoutResult[];
+
+  // Relevos
+  relay?: RelaySnapshot;
+  relayResults?: RelayResult[];
 }
 
 // ---------- Cliente -> Servidor ----------
@@ -159,11 +256,14 @@ export type ClientMessage =
    * Crear sala privada (sin `room` ni `quick`), unirse/reconectar (`room`)
    * o buscar partida pública (`quick`).
    */
-  | { t: 'hello'; name: string; room?: string; playerId?: string; quick?: GameMode; profile?: ProfileCredentials }
+  | { t: 'hello'; name: string; room?: string; playerId?: string; quick?: QueueId; profile?: ProfileCredentials }
   | { t: 'ready'; ready: boolean }
   | { t: 'mode'; mode: GameMode }
-  /** Teclas pulsadas (ver KEY_BACKSPACE / KEY_DELETE_WORD) con número de secuencia. */
-  | { t: 'keys'; k: string; s?: number }
+  /**
+   * Teclas pulsadas (ver KEY_BACKSPACE / KEY_DELETE_WORD), con número de secuencia
+   * y, en modos por rondas o tramos, la ronda/tramo al que van dirigidas.
+   */
+  | { t: 'keys'; k: string; s?: number; r?: number }
   | { t: 'leave' };
 
 // ---------- Servidor -> Cliente ----------
@@ -179,6 +279,8 @@ export type ServerMessage =
   /** El servidor corrige el estado de escritura del cliente (reconexión, teclas descartadas). */
   | { t: 'resync'; typing: TypingState }
   | { t: 'battle'; state: BattleSnapshot }
+  | { t: 'knockout'; state: KnockoutSnapshot }
+  | { t: 'relay'; state: RelaySnapshot }
   /** Un jugador ha atacado a otro. `canceled` = palabras que anuló de su propia cola. */
   | { t: 'attack'; from: string; to: string | null; count: number; canceled: number }
   | { t: 'error'; code: ErrorCode; msg: string };

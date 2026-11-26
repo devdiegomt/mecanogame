@@ -5,15 +5,18 @@ import {
   sanitizeName,
   type GameMode,
   type ProfileCredentials,
+  type QueueId,
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { BattleView } from './battle.ts';
 import { homeView } from './home.ts';
+import { KnockoutView } from './knockout.ts';
 import { lobbyView } from './lobby.ts';
 import { Net } from './net.ts';
 import { RaceView } from './race.ts';
 import { rankingView } from './ranking.ts';
+import { RelayView } from './relay.ts';
 import { ResultsView } from './results.ts';
 import { html, storage } from './ui.ts';
 
@@ -33,7 +36,7 @@ export interface AppContext {
   /** Entrar en una sala privada (`null` = crear una nueva). */
   join(code: string | null): void;
   /** Buscar partida pública. */
-  quick(mode: GameMode): void;
+  quick(queue: QueueId): void;
   leave(): void;
   setReady(ready: boolean): void;
   setMode(mode: GameMode): void;
@@ -48,8 +51,8 @@ const state = {
   name: storage.get('mecano:name') ?? '',
   /** Sala en la que estamos (o a la que intentamos entrar). */
   code: null as string | null,
-  /** Modo de la partida pública que estamos buscando. */
-  quick: null as GameMode | null,
+  /** Cola de partidas públicas en la que estamos buscando. */
+  quick: null as QueueId | null,
   you: null as string | null,
   room: null as RoomSnapshot | null,
   error: null as string | null,
@@ -112,6 +115,12 @@ function onMessage(msg: ServerMessage): void {
     case 'attack':
       if (state.view instanceof BattleView) state.view.onAttack(msg.from, msg.to, msg.count, msg.canceled);
       return;
+    case 'knockout':
+      if (state.view instanceof KnockoutView) state.view.setState(msg.state);
+      return;
+    case 'relay':
+      if (state.view instanceof RelayView) state.view.setState(msg.state);
+      return;
     case 'error':
       net.close();
       resetRoom();
@@ -143,7 +152,7 @@ function validName(): boolean {
   return true;
 }
 
-function connectTo(code: string | null, quick: GameMode | null): void {
+function connectTo(code: string | null, quick: QueueId | null): void {
   if (!validName()) return;
   state.code = code;
   state.quick = quick;
@@ -219,9 +228,15 @@ function createView(key: string, room: RoomSnapshot | null): View {
     case 'lobby-public':
       return lobbyView(room!, ctx);
     case 'race':
+    case 'sudden':
+    case 'blind':
       return new RaceView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
     case 'battle':
       return new BattleView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'knockout':
+      return new KnockoutView(room!, state.you!, (k, r) => net.send({ t: 'keys', k, r }), leave);
+    case 'relay':
+      return new RelayView(room!, state.you!, (k, r) => net.send({ t: 'keys', k, r }), leave);
     case 'results':
       return new ResultsView(room!, state.you!, ctx);
     case 'ranking':

@@ -1,4 +1,4 @@
-import { MAX_PLAYERS, type GameMode, type RoomSnapshot } from '../shared/protocol.ts';
+import { GAME_MODES, MAX_PLAYERS, type GameMode, type RoomSnapshot } from '../shared/protocol.ts';
 import type { AppContext, View } from './main.ts';
 import { $, MODE_INFO, colorOf, esc, html } from './ui.ts';
 
@@ -21,13 +21,12 @@ export function lobbyView(room: RoomSnapshot, ctx: AppContext): View {
 
 /** Sala pública: sin "listo", la partida empieza sola cuando hay gente. */
 function publicLobby(room: RoomSnapshot, ctx: AppContext): View {
-  const info = MODE_INFO[room.mode];
   const el = html(`
     <section class="screen lobby">
       <div class="card public-card">
-        <span class="label">🌐 Partida pública</span>
-        <h2>${info.icon} ${info.name}</h2>
-        <p class="muted">${info.desc}</p>
+        <span class="label">🌐 Partida pública${room.queue === 'mix' ? ' · 🎲 Variado' : ''}</span>
+        <h2 class="public-mode"></h2>
+        <p class="muted public-desc"></p>
         <div class="public-status"></div>
       </div>
       <div class="card">
@@ -53,6 +52,9 @@ function publicLobby(room: RoomSnapshot, ctx: AppContext): View {
   const timer = window.setInterval(paint, 250);
 
   const update = (r: RoomSnapshot) => {
+    const info = MODE_INFO[r.mode];
+    $(el, '.public-mode').textContent = `${info.icon} ${info.name}`;
+    $(el, '.public-desc').textContent = info.desc;
     $(el, '.count').textContent = `${r.players.length}/${MAX_PLAYERS}`;
     $(el, '.players').innerHTML = playersHtml(r, ctx.you, false);
     waitingAlone = r.players.filter((p) => p.connected).length < 2;
@@ -73,15 +75,13 @@ function privateLobby(room: RoomSnapshot, ctx: AppContext): View {
         <button class="btn small copy">Copiar enlace de invitación</button>
       </div>
       <div class="modes" role="radiogroup" aria-label="Modo de juego">
-        ${(['race', 'battle'] as GameMode[])
-          .map(
-            (m) => `<button class="mode-card" role="radio" data-mode="${m}">
+        ${GAME_MODES.map(
+          (m) => `<button class="mode-card" role="radio" data-mode="${m}">
               <span class="mode-icon" aria-hidden="true">${MODE_INFO[m].icon}</span>
-              <b>${MODE_INFO[m].name}</b>
+              <b>${MODE_INFO[m].name}${MODE_INFO[m].hint ? ` <small>· ${MODE_INFO[m].hint}</small>` : ''}</b>
               <span>${MODE_INFO[m].desc}</span>
             </button>`,
-          )
-          .join('')}
+        ).join('')}
       </div>
       <div class="card">
         <h2 class="players-title">Jugadores <span class="count"></span></h2>
@@ -124,7 +124,7 @@ function privateLobby(room: RoomSnapshot, ctx: AppContext): View {
     readyBtn.classList.toggle('waiting', !!me?.ready);
     $(el, '.hint').textContent = alone
       ? 'Comparte el enlace con tus amigos, o practica mientras llegan.'
-      : `La ${r.mode === 'battle' ? 'batalla' : 'carrera'} empieza cuando todos estén listos.`;
+      : `${MODE_INFO[r.mode].icon} ${MODE_INFO[r.mode].name}: empieza cuando todos estén listos.`;
   };
   update(room);
   return { el, update };

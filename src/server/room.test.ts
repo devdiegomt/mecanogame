@@ -360,3 +360,185 @@ test('el mismo perfil en dos pestañas no puntúa', () => {
   assert.equal(a.room.ratings, undefined);
   assert.equal(store.leaderboard('race').length, 0);
 });
+
+// ---------------- Muerte súbita, A ciegas, Eliminatoria, Relevos ----------------
+
+import { KNOCKOUT_INTERMISSION_MS } from './knockout-game.ts';
+import { splitSegments } from './relay-game.ts';
+
+function startMode(n: number, mode: Parameters<Room['setMode']>[1]) {
+  const s = setup(n);
+  s.room.setMode(s.ids[0]!, mode);
+  s.ids.forEach((id) => s.room.setReady(id, true));
+  mock.timers.tick(3000);
+  return s;
+}
+
+test('muerte súbita: un error elimina y gana el que termina', () => {
+  const { room, conns, ids } = startMode(2, 'sudden');
+  const text = conns[0]!.room.text!.text;
+  typeAll(room, ids[1]!, text.slice(0, 5));
+  room.handleKeys(ids[1]!, '#', 0);
+  const p1 = conns[0]!.room.progress!.find((p) => p.id === ids[1]);
+  assert.equal(p1?.dead, true);
+  // Ya no puede escribir
+  typeAll(room, ids[1]!, text.slice(5));
+  typeAll(room, ids[0]!, text);
+  const res = conns[0]!.room.results!;
+  assert.equal(conns[0]!.room.phase, 'results');
+  assert.equal(res[0]!.id, ids[0]);
+  assert.equal(res[1]!.dead, true);
+  assert.equal(res[1]!.place, null);
+});
+
+test('muerte súbita: si caen todos, termina la partida', () => {
+  const { room, conns, ids } = startMode(2, 'sudden');
+  ids.forEach((id) => {
+    mock.timers.tick(100);
+    room.handleKeys(id, '#', 0);
+  });
+  assert.equal(conns[0]!.room.phase, 'results');
+});
+
+test('a ciegas: se juega como una carrera', () => {
+  const { room, conns, ids } = startMode(1, 'blind');
+  assert.equal(conns[0]!.room.mode, 'blind');
+  typeAll(room, ids[0]!, conns[0]!.room.text!.text);
+  assert.equal(conns[0]!.room.phase, 'results');
+});
+
+function koState(conn: FakeConn) {
+  return conn.last('knockout')?.state ?? conn.room.knockout!;
+}
+
+test('eliminatoria: cae el último de cada ronda hasta que queda uno', () => {
+  const { room, conns, ids } = startMode(3, 'knockout');
+  assert.equal(koState(conns[0]!).round, 1);
+
+  // Ronda 1: terminan 0 y 1; el 2 se queda atrás y cae
+  let phrase = koState(conns[0]!).phrase;
+  typeAll(room, ids[0]!, phrase, 20);
+  typeAll(room, ids[1]!, phrase, 20);
+  mock.timers.tick(100);
+  let st = koState(conns[0]!);
+  assert.deepEqual(st.lastOut, [ids[2]]);
+  assert.equal(st.players.find((p) => p.id === ids[2])!.place, 3);
+  assert.ok(st.intermissionMs !== null);
+
+  // Ronda 2: tras la pausa, el 1 gana al 0
+  mock.timers.tick(KNOCKOUT_INTERMISSION_MS + 200);
+  st = koState(conns[0]!);
+  assert.equal(st.round, 2);
+  phrase = st.phrase;
+  typeAll(room, ids[1]!, phrase, 20);
+  // Las teclas de la ronda anterior se ignoran
+  room.handleKeys(ids[0]!, 'x', 0, 1);
+
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  assert.deepEqual(
+    snap.knockoutResults!.map((r) => [r.id, r.place]),
+    [
+      [ids[1], 1],
+      [ids[0], 2],
+      [ids[2], 3],
+    ],
+  );
+  assert.equal(snap.knockoutResults![0]!.rounds, 2);
+});
+
+test('eliminatoria: si nadie escribe nada, termina en vez de repetir rondas', () => {
+  const { conns } = startMode(2, 'knockout');
+  mock.timers.tick(koState(conns[0]!).roundLimitMs + 500);
+  assert.equal(conns[0]!.room.phase, 'results');
+});
+
+test('eliminatoria en solitario: termina al no llegar a tiempo', () => {
+  const { room, conns, ids } = startMode(1, 'knockout');
+  typeAll(room, ids[0]!, koState(conns[0]!).phrase, 20);
+  mock.timers.tick(KNOCKOUT_INTERMISSION_MS + 200);
+  assert.equal(koState(conns[0]!).round, 2);
+  mock.timers.tick(koState(conns[0]!).roundLimitMs + 500);
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  assert.equal(snap.knockoutResults![0]!.rounds, 1);
+});
+
+test('relevos: los tramos empiezan en palabras y cubren el texto', () => {
+  const text = 'uno dos tres cuatro cinco seis siete ocho nueve diez';
+  const segs = splitSegments(text, 4);
+  assert.equal(segs[0], 0);
+  assert.equal(segs.at(-1), text.length);
+  for (const s of segs.slice(1, -1)) assert.equal(text[s - 1], ' ');
+  assert.equal(segs.length, 5);
+});
+
+function relayState(conn: FakeConn) {
+  return conn.last('relay')?.state ?? conn.room.relay!;
+}
+
+test('relevos: los miembros se turnan y gana el primer equipo', () => {
+  const store = new Store(':memory:');
+  const room = new Room('ABCD', { store });
+  const conns = [0, 1, 2, 3].map(() => new FakeConn());
+  const ids = conns.map((c, i) => room.addPlayer(`P${i}`, c, store.profile(undefined, `P${i}`).creds.id));
+  room.setMode(ids[0]!, 'relay');
+  ids.forEach((id) => room.setReady(id, true));
+  mock.timers.tick(3000);
+
+  let st = relayState(conns[0]!);
+  assert.equal(st.teams.length, 2);
+  assert.deepEqual(st.teams.map((t) => t.members.length), [2, 2]);
+  const [teamA, teamB] = st.teams as [typeof st.teams[0], typeof st.teams[0]];
+  const segCount = st.segments.length - 1;
+
+  // El que no tiene el turno no puede escribir
+  const idle = teamA.members.find((m) => m !== teamA.active)!;
+  room.handleKeys(idle, st.text[0]!, 0, 0);
+  mock.timers.tick(100);
+  assert.equal(relayState(conns[0]!).teams[0]!.typed, '');
+
+  // El equipo A completa todos sus tramos turnándose
+  for (let seg = 0; seg < segCount; seg++) {
+    st = relayState(conns[0]!);
+    const team = st.teams[teamA.id]!;
+    assert.equal(team.active, teamA.members[seg % 2], 'turno por orden');
+    typeAll(room, team.active!, st.text.slice(st.segments[seg], st.segments[seg + 1]), 20);
+    mock.timers.tick(100);
+  }
+
+  // El equipo B se queda a medias y se agota el tiempo
+  mock.timers.tick(st.timeLimitMs);
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  const res = snap.relayResults!;
+  for (const id of teamA.members) assert.equal(res.find((r) => r.id === id)!.rank, 1);
+  for (const id of teamB.members) assert.equal(res.find((r) => r.id === id)!.rank, 2);
+  assert.ok(res.filter((r) => r.team === teamA.id).every((r) => r.chars > 0), 'los dos escribieron');
+
+  // Ranking: los ganadores suben lo mismo; los compañeros empatan entre sí
+  const up = teamA.members.map((id) => snap.ratings![id]!.after - snap.ratings![id]!.before);
+  const down = teamB.members.map((id) => snap.ratings![id]!.after - snap.ratings![id]!.before);
+  assert.ok(up.every((d) => d > 0) && down.every((d) => d < 0));
+  assert.equal(up[0], up[1]);
+});
+
+test('cola "variado": cambia de modo en cada partida', () => {
+  const rooms = new RoomManager();
+  const room = rooms.findPublic('mix');
+  assert.equal(room.queue, 'mix');
+  const a = new FakeConn();
+  room.addPlayer('Ana', a);
+  room.addPlayer('Beto', new FakeConn());
+  const first = a.room.mode;
+  mock.timers.tick(PUBLIC_WAIT_MS);
+  mock.timers.tick(3000);
+  // Que termine por tiempo: avanzar hasta resultados y volver al lobby
+  for (let i = 0; i < 400 && a.room.phase !== 'results'; i++) mock.timers.tick(1000);
+  assert.equal(a.room.phase, 'results');
+  mock.timers.tick(PUBLIC_RESULTS_MS);
+  assert.equal(a.room.phase, 'lobby');
+  assert.notEqual(a.room.mode, first);
+  assert.equal(rooms.findPublic('race') === room, false);
+  room.dispose();
+});

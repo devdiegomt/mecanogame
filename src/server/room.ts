@@ -3,6 +3,7 @@ import {
   COUNTDOWN_MS,
   GAME_MODES,
   MAX_PLAYERS,
+  type QueueId,
   ROOM_CODE_LENGTH,
   type GameMode,
   type PlayerInfo,
@@ -12,6 +13,8 @@ import {
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { BattleGame } from './battle-game.ts';
+import { KnockoutGame } from './knockout-game.ts';
+import { RelayGame } from './relay-game.ts';
 import type { Game, GameHost, GameResults } from './game.ts';
 import { RaceGame } from './race-game.ts';
 import type { Standing, Store } from './store.ts';
@@ -52,6 +55,8 @@ interface Player {
 export interface RoomOptions {
   /** Sala de emparejamiento: modo fijo, sin "listo", empieza sola. */
   public?: boolean;
+  /** Cola de emparejamiento (en "mix" el modo cambia en cada partida). */
+  queue?: QueueId;
   mode?: GameMode;
   store?: Store | null;
   now?: () => number;
@@ -76,13 +81,17 @@ export class Room {
   private readonly now: () => number;
   private readonly store: Store | null;
   readonly isPublic: boolean;
+  readonly queue: QueueId | null;
 
   constructor(code: string, opts: RoomOptions = {}) {
     this.code = code;
     this.now = opts.now ?? Date.now;
     this.store = opts.store ?? null;
     this.isPublic = opts.public ?? false;
+    this.queue = this.isPublic ? (opts.queue ?? (opts.mode === 'battle' ? 'battle' : 'race')) : null;
     if (opts.mode) this.mode = opts.mode;
+    else if (this.queue === 'mix') this.mode = randomMode();
+    else if (this.queue) this.mode = this.queue;
     this.host = {
       now: () => this.now(),
       send: (id, msg) => this.players.get(id)?.conn?.send(msg),
@@ -197,7 +206,8 @@ export class Room {
 
   setMode(playerId: string, mode: GameMode): void {
     if (this.isPublic || !this.players.has(playerId) || !this.inLobby) return;
-    if (!GAME_MODES.includes(mode) || mode === this.mode) return;
+    // Con el mismo modo sólo tiene efecto desde resultados: volver al lobby para elegir
+    if (!GAME_MODES.includes(mode) || (mode === this.mode && this.phase !== 'results')) return;
     this.mode = mode;
     // Cambiar de modo anula los "listo": que todos lo vean antes de empezar
     for (const p of this.players.values()) p.ready = false;
@@ -209,7 +219,7 @@ export class Room {
     this.broadcastSnapshot();
   }
 
-  handleKeys(playerId: string, keys: string, seq: number): void {
+  handleKeys(playerId: string, keys: string, seq: number, round?: number): void {
     const p = this.players.get(playerId);
     if (!p || this.phase !== 'playing' || !p.inGame || !this.game) return;
     if (typeof keys !== 'string' || keys.length === 0 || keys.length > 64) return;
@@ -222,7 +232,11 @@ export class Room {
     const accepted = chars.length > p.tokens ? chars.slice(0, Math.floor(p.tokens)) : chars;
     p.tokens -= accepted.length;
 
-    this.game.handleKeys(playerId, accepted.join(''), seq, accepted.length !== chars.length);
+    this.game.handleKeys(playerId, accepted.join(''), {
+      seq,
+      round: Number.isInteger(round) ? round : undefined,
+      truncated: accepted.length !== chars.length,
+    });
     this.checkGameEnd();
   }
 
@@ -291,12 +305,23 @@ export class Room {
       if (p.inGame) participants.push({ id: p.id, name: p.name, color: p.color });
     }
 
-    if (this.mode === 'battle') {
-      this.game = new BattleGame(this.host, participants);
-    } else {
+    const nextText = () => {
       const textIndex = pickText(this.recentTexts);
       this.recentTexts = [...this.recentTexts, textIndex].slice(-Math.floor(TEXTS.length / 2));
-      this.game = new RaceGame(this.host, participants, textIndex);
+      return textIndex;
+    };
+    switch (this.mode) {
+      case 'battle':
+        this.game = new BattleGame(this.host, participants);
+        break;
+      case 'knockout':
+        this.game = new KnockoutGame(this.host, participants);
+        break;
+      case 'relay':
+        this.game = new RelayGame(this.host, participants, nextText());
+        break;
+      default:
+        this.game = new RaceGame(this.host, participants, nextText(), this.mode);
     }
 
     this.countdownEndsAt = this.now() + COUNTDOWN_MS;
@@ -346,12 +371,15 @@ export class Room {
   /** Actualiza el ranking si la partida es clasificatoria (2+ perfiles distintos). */
   private applyRatings(results: GameResults): Record<string, RatingChange> | null {
     if (!this.store) return null;
-    const ordered: { id: string; wpm: number }[] = results.results ?? results.battleResults ?? [];
+    const ordered: { id: string; wpm: number; rank?: number }[] =
+      results.results ?? results.battleResults ?? results.knockoutResults ?? results.relayResults ?? [];
     const standings: (Standing & { playerId: string })[] = [];
-    for (const r of ordered) {
+    ordered.forEach((r, i) => {
       const profileId = this.players.get(r.id)?.profileId;
-      if (profileId) standings.push({ playerId: r.id, profileId, wpm: r.wpm });
-    }
+      if (profileId) standings.push({ playerId: r.id, profileId, wpm: r.wpm, rank: r.rank ?? i + 1 });
+    });
+    // Relevos con un solo equipo: no hay rival, no puntúa
+    if (standings.length > 0 && standings.every((s) => s.rank === standings[0]!.rank)) return null;
     // Varias pestañas con el mismo perfil: no puntúa (evita sumar puntos contra uno mismo)
     if (standings.length < 2 || new Set(standings.map((s) => s.profileId)).size !== standings.length) return null;
 
@@ -381,6 +409,8 @@ export class Room {
       p.inGame = false;
       p.ready = false;
     }
+    // Cola "variado": otro modo para la siguiente partida
+    if (this.queue === 'mix') this.mode = randomMode(this.mode);
     this.updateAutoStart();
     this.broadcastSnapshot();
   }
@@ -404,6 +434,7 @@ export class Room {
       inGame: p.inGame,
     }));
     const snap: RoomSnapshot = { code: this.code, phase: this.phase, mode: this.mode, public: this.isPublic, players };
+    if (this.queue) snap.queue = this.queue;
     if (this.autoStartAt !== null) snap.autoStartMs = Math.max(0, this.autoStartAt - this.now());
     if (this.game && this.phase !== 'lobby') Object.assign(snap, this.game.snapshot(this.phase === 'playing'));
     if (this.phase === 'countdown') snap.countdownMs = Math.max(0, this.countdownEndsAt - this.now());
@@ -411,6 +442,8 @@ export class Room {
       // En resultados no hace falta el estado de la partida, sólo los resultados
       delete snap.progress;
       delete snap.battle;
+      delete snap.knockout;
+      delete snap.relay;
       Object.assign(snap, this.results);
       if (this.ratings) snap.ratings = this.ratings;
       if (this.lobbyAt !== null) snap.backToLobbyMs = Math.max(0, this.lobbyAt - this.now());
@@ -436,6 +469,12 @@ export class Room {
   }
 }
 
+/** Un modo al azar (distinto de `not` si se indica). */
+function randomMode(not?: GameMode): GameMode {
+  const pool = GAME_MODES.filter((m) => m !== not);
+  return pool[Math.floor(Math.random() * pool.length)]!;
+}
+
 // Sin letras que se confunden (I, O) para que el código sea fácil de dictar
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -448,7 +487,7 @@ export class RoomManager {
 
   constructor(private readonly store: Store | null = null) {}
 
-  create(opts: { public?: boolean; mode?: GameMode } = {}): Room {
+  create(opts: { public?: boolean; mode?: GameMode; queue?: QueueId } = {}): Room {
     let code: string;
     do {
       code = Array.from({ length: ROOM_CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
@@ -458,20 +497,20 @@ export class RoomManager {
     return room;
   }
 
-  /** Emparejamiento: la sala pública abierta con más gente de ese modo, o una nueva. */
-  findPublic(mode: GameMode): Room {
+  /** Emparejamiento: la sala pública abierta con más gente de esa cola, o una nueva. */
+  findPublic(queue: QueueId): Room {
     let best: Room | null = null;
     for (const room of this.rooms.values()) {
-      if (!room.joinable || room.gameMode !== mode || room.connectedCount === 0) continue;
+      if (!room.joinable || room.queue !== queue || room.connectedCount === 0) continue;
       if (!best || room.connectedCount > best.connectedCount) best = room;
     }
-    return best ?? this.create({ public: true, mode });
+    return best ?? this.create({ public: true, queue });
   }
 
-  /** Jugadores conectados en salas públicas esperando, por modo (para mostrarlo en el inicio). */
-  waiting(): Record<GameMode, number> {
-    const out: Record<GameMode, number> = { race: 0, battle: 0 };
-    for (const room of this.rooms.values()) if (room.joinable) out[room.gameMode] += room.connectedCount;
+  /** Jugadores conectados en salas públicas esperando, por cola (para mostrarlo en el inicio). */
+  waiting(): Record<QueueId, number> {
+    const out: Record<QueueId, number> = { race: 0, battle: 0, mix: 0 };
+    for (const room of this.rooms.values()) if (room.joinable && room.queue) out[room.queue] += room.connectedCount;
     return out;
   }
 

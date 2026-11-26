@@ -9,7 +9,8 @@ import {
   type TypingState,
 } from '../shared/typing.ts';
 import { attachTypingInput } from './input.ts';
-import { $, carSvg, colorOf, esc, formatPct, formatTime, html } from './ui.ts';
+import { blindChunks, renderTypingHtml } from './typing-view.ts';
+import { $, MODE_INFO, carSvg, colorOf, esc, formatPct, formatTime, html } from './ui.ts';
 
 interface Lane {
   el: HTMLElement;
@@ -18,10 +19,13 @@ interface Lane {
   badge: HTMLElement;
 }
 
-/** Pantalla de cuenta atrás + carrera. */
+/** Pantalla de cuenta atrás + carrera (también Muerte súbita y A ciegas). */
 export class RaceView {
   readonly el: HTMLElement;
   private readonly text: string;
+  private readonly mode: 'race' | 'sudden' | 'blind';
+  private readonly chunks: [number, number][] | undefined;
+  private dead = false;
   private typing: TypingState = initialTyping();
   private racing = false;
   private readonly participant: boolean;
@@ -48,17 +52,28 @@ export class RaceView {
     onLeave: () => void,
   ) {
     this.text = room.text!.text;
+    this.mode = room.mode === 'sudden' || room.mode === 'blind' ? room.mode : 'race';
+    this.chunks = this.mode === 'blind' ? blindChunks(this.text) : undefined;
     this.participant = room.players.find((p) => p.id === you)?.inGame ?? false;
+    const info = MODE_INFO[this.mode];
+    const rule =
+      this.mode === 'sudden'
+        ? '<p class="rule-note">🎯 Un solo error y quedas eliminado.</p>'
+        : this.mode === 'blind'
+          ? '<p class="rule-note">👻 El tramo que escribes se oculta en cuanto lo empiezas: léelo antes.</p>'
+          : '';
 
     this.el = html(`
       <section class="screen race">
         <header class="race-top">
           <span class="room-tag">Sala <b>${esc(room.code)}</b></span>
+          ${this.mode !== 'race' ? `<span class="mode-tag">${info.icon} ${info.name}</span>` : ''}
           <span class="clock" title="Tiempo">0:00</span>
           <button class="btn ghost small leave">Salir</button>
         </header>
         <div class="track"></div>
-        <div class="typing-box ${this.participant ? '' : 'spectating'}">
+        ${rule}
+        <div class="typing-box ${this.participant ? '' : 'spectating'} ${this.mode}">
           <div class="text"></div>
           <textarea class="typing-input" aria-label="Escribe aquí el texto" autocomplete="off" autocorrect="off"
             autocapitalize="off" spellcheck="false" rows="1"></textarea>
@@ -118,7 +133,7 @@ export class RaceView {
       if (!p) continue;
       if (id !== this.you) this.placeCar(lane, p.pos);
       lane.wpm.textContent = `${p.wpm} ppm`;
-      this.setBadge(lane, p.place);
+      this.setBadge(lane, p.place, p.dead);
     }
   }
 
@@ -136,14 +151,21 @@ export class RaceView {
   // ---------------------------------------------------------------
 
   private get canType(): boolean {
-    return this.racing && this.participant && this.finishedLocalMs === null;
+    return this.racing && this.participant && this.finishedLocalMs === null && !this.dead;
   }
 
   private onKeys(keys: string): void {
     if (!this.canType) return;
+    const errorsBefore = this.typing.errors;
     this.typing = applyKeys(this.text, this.typing, keys);
     this.sendKeys(keys);
-    if (isFinished(this.text, this.typing)) {
+    if (this.mode === 'sudden' && this.typing.errors > errorsBefore) {
+      // Muerte súbita: fuera al primer error
+      this.dead = true;
+      this.finishedLocalMs = performance.now() - this.startLocal;
+      this.input.blur();
+      this.el.classList.add('dead');
+    } else if (isFinished(this.text, this.typing)) {
       this.finishedLocalMs = performance.now() - this.startLocal;
       this.input.blur();
       this.el.classList.add('finished');
@@ -156,7 +178,10 @@ export class RaceView {
     const now = performance.now();
 
     // Cuenta atrás y "¡Ya!"
-    if (!this.racing) {
+    if (this.dead) {
+      this.countdownEl.innerHTML = '<div class="out-msg"><b>💀 Eliminado</b><span>Un error y fuera. Mira cómo acaban los demás.</span></div>';
+      this.countdownEl.hidden = false;
+    } else if (!this.racing) {
       const left = Math.ceil((this.countdownEnd - now) / 1000);
       this.countdownEl.textContent = left > 0 ? String(left) : '¡Ya!';
       this.countdownEl.hidden = false;
@@ -183,24 +208,7 @@ export class RaceView {
   }
 
   private renderText(): void {
-    const { text } = this;
-    const typed = this.typing.typed;
-    const cp = correctPrefix(text, typed);
-    const errEnd = typed.length;
-    let wordEnd = text.indexOf(' ', errEnd);
-    if (wordEnd === -1) wordEnd = text.length;
-
-    const errChars = [...text.slice(cp, errEnd)]
-      .map((c) => `<span class="err${c === ' ' ? ' sp' : ''}">${esc(c)}</span>`)
-      .join('');
-    const caret = cp === text.length ? '' : '<span class="caret"></span>';
-
-    this.textEl.innerHTML =
-      `<span class="done">${esc(text.slice(0, cp))}</span>` +
-      errChars +
-      caret +
-      `<span class="word">${esc(text.slice(errEnd, wordEnd))}</span>` +
-      `<span class="rest">${esc(text.slice(wordEnd))}</span>`;
+    this.textEl.innerHTML = renderTypingHtml(this.text, this.typing.typed, { blind: this.chunks });
   }
 
   private renderOwn(): void {
@@ -248,7 +256,7 @@ export class RaceView {
       this.placeCar(lane, pos);
       if (prog) {
         lane.wpm.textContent = `${prog.wpm} ppm`;
-        this.setBadge(lane, prog.place);
+        this.setBadge(lane, prog.place, prog.dead);
       }
     }
   }
@@ -257,9 +265,10 @@ export class RaceView {
     lane.car.style.setProperty('--p', String(pos / this.text.length));
   }
 
-  private setBadge(lane: Lane, place: number | null): void {
-    lane.badge.textContent = place === null ? '' : `${place}º`;
+  private setBadge(lane: Lane, place: number | null, dead?: boolean): void {
+    lane.badge.textContent = dead ? '💀' : place === null ? '' : `${place}º`;
     lane.el.classList.toggle('arrived', place !== null);
+    lane.el.classList.toggle('dead', !!dead);
   }
 }
 

@@ -42,3 +42,22 @@ export function pickBattleWord(elapsedMs: number): string {
 export function pickGarbageWord(): string {
   return pick(GARBAGE_WORDS);
 }
+
+/** Frases cortas para las rondas de la Eliminatoria, sacadas de los textos. */
+export const SENTENCES = [
+  ...new Set(
+    TEXTS.flatMap(({ text }) =>
+      text
+        .split(/(?<=[.!?])\s+(?=[¿¡A-ZÁÉÍÓÚÑ])/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 25 && s.length <= 120),
+    ),
+  ),
+];
+
+/** Elige una frase evitando las ya usadas en la partida. */
+export function pickSentence(used: Set<string>): string {
+  const fresh = SENTENCES.filter((s) => !used.has(s));
+  const pool = fresh.length > 0 ? fresh : SENTENCES;
+  return pick(pool);
+}

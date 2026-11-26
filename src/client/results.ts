@@ -1,6 +1,16 @@
 import { STACK_CAPACITY } from '../shared/battle.ts';
-import type { BattleResult, GameMode, RaceResult, RatingChange, RoomSnapshot } from '../shared/protocol.ts';
+import {
+  RACE_LIKE,
+  TEAM_NAMES,
+  type BattleResult,
+  type KnockoutResult,
+  type RaceResult,
+  type RatingChange,
+  type RelayResult,
+  type RoomSnapshot,
+} from '../shared/protocol.ts';
 import type { AppContext } from './main.ts';
+import { TEAM_COLORS } from './relay.ts';
 import { $, MODE_INFO, colorOf, esc, formatPct, formatTime, html } from './ui.ts';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -10,7 +20,7 @@ interface Series {
   samples: number[];
 }
 
-/** Pantalla de resultados (Carrera o Batalla) con podio y gráfica. */
+/** Pantalla de resultados de cualquier modo, con podio y gráfica. */
 export class ResultsView {
   readonly el: HTMLElement;
   private lobbyAt: number | null = null;
@@ -21,33 +31,50 @@ export class ResultsView {
     private readonly you: string,
     ctx: AppContext,
   ) {
-    const battle = room.mode === 'battle';
-    const rows = battle ? (room.battleResults ?? []) : (room.results ?? []);
-    const solo = rows.length === 1;
-    const mine = rows.find((r) => r.id === you);
-    const otherMode: GameMode = battle ? 'race' : 'battle';
-
-    let title = 'Resultados';
-    if (battle && solo && mine) title = `Has aguantado ${formatTime((mine as BattleResult).survivedMs)}`;
-    else if (mine?.place === 1 && !solo) title = '¡Has ganado!';
-
+    const mode = room.mode;
+    const battle = mode === 'battle';
     const ratings = room.ratings ?? {};
-    const body = battle
-      ? (rows as BattleResult[]).map((r, i) => battleRow(r, i, r.id === you, ratings[r.id])).join('')
-      : (rows as RaceResult[])
-          .map((r, i) => raceRow(r, i, r.id === you, room.text?.text.length ?? 1, ratings[r.id]))
-          .join('');
     const myRating = ratings[you];
 
-    const series: Series[] = rows.map((r) => ({ color: r.color, samples: r.samples }));
-    const chartSvg = series.some((s) => s.samples.length > 1)
-      ? battle
-        ? chart(series, { yMax: STACK_CAPACITY + 1, limit: STACK_CAPACITY })
-        : chart(series, {})
-      : '';
-    const caption = battle
-      ? `Palabras en la columna de cada jugador (límite ${STACK_CAPACITY})`
-      : 'Velocidad (ppm) a lo largo de la carrera';
+    let title = 'Resultados';
+    let body = '';
+    let series: Series[] = [];
+    let chartSvg = '';
+    let caption = '';
+
+    if (battle) {
+      const rows = room.battleResults ?? [];
+      const mine = rows.find((r) => r.id === you);
+      if (rows.length === 1 && mine) title = `Has aguantado ${formatTime(mine.survivedMs)}`;
+      else if (mine?.place === 1) title = '¡Has ganado!';
+      body = rows.map((r, i) => battleRow(r, i, r.id === you, ratings[r.id])).join('');
+      series = rows.map((r) => ({ color: r.color, samples: r.samples }));
+      if (series.some((x) => x.samples.length > 1)) chartSvg = chart(series, { yMax: STACK_CAPACITY + 1, limit: STACK_CAPACITY });
+      caption = `Palabras en la columna de cada jugador (límite ${STACK_CAPACITY})`;
+    } else if (mode === 'knockout') {
+      const rows = room.knockoutResults ?? [];
+      const mine = rows.find((r) => r.id === you);
+      if (rows.length === 1 && mine) title = `Has superado ${mine.rounds} ronda${mine.rounds === 1 ? '' : 's'}`;
+      else if (mine?.place === 1) title = '¡Has ganado!';
+      body = rows.map((r, i) => knockoutRow(r, i, r.id === you, ratings[r.id])).join('');
+      series = rows.map((r) => ({ color: r.color, samples: r.samples }));
+      if (series.some((x) => x.samples.length > 1)) chartSvg = chart(series, { xLabel: (n) => `ronda ${n}`, from1: true });
+      caption = 'PPM en cada ronda superada';
+    } else if (mode === 'relay') {
+      const rows = room.relayResults ?? [];
+      const mine = rows.find((r) => r.id === you);
+      if (mine?.rank === 1 && new Set(rows.map((r) => r.team)).size > 1) title = '¡Tu equipo gana!';
+      body = relayRows(rows, you, ratings);
+    } else {
+      const rows = room.results ?? [];
+      const mine = rows.find((r) => r.id === you);
+      if (mine?.place === 1 && rows.length > 1) title = '¡Has ganado!';
+      else if (mode === 'sudden' && mine?.dead) title = '💀 Eliminado';
+      body = rows.map((r, i) => raceRow(r, i, r.id === you, room.text?.text.length ?? 1, ratings[r.id])).join('');
+      series = rows.map((r) => ({ color: r.color, samples: r.samples }));
+      if (series.some((x) => x.samples.length > 1)) chartSvg = chart(series, {});
+      caption = 'Velocidad (ppm) a lo largo de la partida';
+    }
 
     this.el = html(`
       <section class="screen results">
@@ -58,7 +85,7 @@ export class ResultsView {
         ${myRating ? ratingBanner(myRating) : ''}
         <ol class="podium ${battle ? 'battle' : ''} ${Object.keys(ratings).length ? 'rated' : ''}">${body}</ol>
         ${chartSvg ? `<figure class="chart">${chartSvg}<figcaption>${caption}</figcaption></figure>` : ''}
-        ${!battle && room.text?.source ? `<p class="source">Texto: <cite>${esc(room.text.source)}</cite></p>` : ''}
+        ${(RACE_LIKE.includes(mode) || mode === 'relay') && room.text?.source ? `<p class="source">Texto: <cite>${esc(room.text.source)}</cite></p>` : ''}
         ${
           room.public
             ? `<div class="actions">
@@ -68,7 +95,7 @@ export class ResultsView {
                <p class="ready-status next-in"></p>`
             : `<div class="actions">
                  <button class="btn primary big ready-btn"></button>
-                 <button class="btn other-mode">Cambiar a ${MODE_INFO[otherMode].icon} ${MODE_INFO[otherMode].name}</button>
+                 <button class="btn other-mode">Elegir otro modo</button>
                  <button class="btn ghost leave">Salir de la sala</button>
                </div>
                <p class="ready-status"></p>`
@@ -78,12 +105,13 @@ export class ResultsView {
     $(this.el, '.leave').addEventListener('click', ctx.leave);
     if (room.public) {
       // Sala pública: se vuelve sola a la sala; o puedes buscar otra
-      $(this.el, '.search-again').addEventListener('click', () => ctx.quick(room.mode));
+      $(this.el, '.search-again').addEventListener('click', () => ctx.quick(room.queue ?? 'race'));
       this.timer = window.setInterval(() => this.paintNext(), 250);
     } else {
       const readyBtn = $<HTMLButtonElement>(this.el, '.ready-btn');
       readyBtn.addEventListener('click', () => ctx.setReady(readyBtn.dataset.ready !== 'true'));
-      $(this.el, '.other-mode').addEventListener('click', () => ctx.setMode(otherMode));
+      // Volver al lobby (con el mismo modo) para elegir otro
+      $(this.el, '.other-mode').addEventListener('click', () => ctx.setMode(room.mode));
     }
     this.update(room);
   }
@@ -109,7 +137,7 @@ export class ResultsView {
     const connected = room.players.filter((p) => p.connected);
     const readyCount = connected.filter((p) => p.ready).length;
     const btn = $<HTMLButtonElement>(this.el, '.ready-btn');
-    const again = room.mode === 'battle' ? 'Otra batalla' : 'Otra carrera';
+    const again = 'Otra partida';
     btn.dataset.ready = String(!!me?.ready);
     btn.textContent = me?.ready ? 'Esperando a los demás… (cancelar)' : connected.length > 1 ? again : 'Otra vez';
     btn.classList.toggle('waiting', !!me?.ready);
@@ -134,7 +162,12 @@ function ratingCell(c: RatingChange | undefined): string {
 }
 
 function raceRow(r: RaceResult, i: number, isMe: boolean, textLen: number, rating?: RatingChange): string {
-  const detail = r.timeMs !== null ? formatTime(r.timeMs) : `${formatPct(r.pos / textLen)} del texto`;
+  const detail =
+    r.timeMs !== null
+      ? formatTime(r.timeMs)
+      : r.dead
+        ? `💀 al ${formatPct(r.pos / textLen)}`
+        : `${formatPct(r.pos / textLen)} del texto`;
   return `
     <li class="podium-row ${isMe ? 'me' : ''}" style="--c:${colorOf(r.color)}; --i:${i}">
       <span class="place">${placeLabel(r.place)}</span>
@@ -161,7 +194,55 @@ function battleRow(r: BattleResult, i: number, isMe: boolean, rating?: RatingCha
     </li>`;
 }
 
-function chart(series: Series[], opts: { yMax?: number; limit?: number }): string {
+function knockoutRow(r: KnockoutResult, i: number, isMe: boolean, rating?: RatingChange): string {
+  return `
+    <li class="podium-row ${isMe ? 'me' : ''}" style="--c:${colorOf(r.color)}; --i:${i}">
+      <span class="place">${placeLabel(r.place)}</span>
+      <span class="who"><i class="dot"></i>${esc(r.name)}${isMe ? ' <small>(tú)</small>' : ''}</span>
+      <span class="metric"><b>${r.rounds}</b> ronda${r.rounds === 1 ? '' : 's'}</span>
+      <span class="metric"><b>${r.wpm}</b> ppm</span>
+      <span class="metric"><b>${formatPct(r.acc)}</b> precisión</span>
+      ${ratingCell(rating)}
+    </li>`;
+}
+
+function relayRows(rows: RelayResult[], you: string, ratings: Record<string, RatingChange>): string {
+  const teams = [...new Set(rows.map((r) => r.team))].sort(
+    (a, b) => rows.find((r) => r.team === a)!.rank - rows.find((r) => r.team === b)!.rank,
+  );
+  let i = 0;
+  return teams
+    .map((team) => {
+      const members = rows.filter((r) => r.team === team);
+      const head = members[0]!;
+      const time = head.teamTimeMs !== null ? formatTime(head.teamTimeMs) : 'sin terminar';
+      return (
+        `<li class="team-head" style="--c:${TEAM_COLORS[team]}">
+           <span class="place">${placeLabel(teams.length > 1 ? head.rank : null)}</span>
+           <b>Equipo ${TEAM_NAMES[team]}</b><span class="muted">${time}</span>
+         </li>` +
+        members
+          .map(
+            (r) => `
+          <li class="podium-row member-row ${r.id === you ? 'me' : ''}" style="--c:${TEAM_COLORS[team]}; --i:${i++}">
+            <span class="place"></span>
+            <span class="who"><i class="dot" style="background:${colorOf(r.color)}"></i>${esc(r.name)}${r.id === you ? ' <small>(tú)</small>' : ''}</span>
+            <span class="metric"><b>${r.chars}</b> letras</span>
+            <span class="metric"><b>${r.wpm}</b> ppm</span>
+            <span class="metric"><b>${formatPct(r.acc)}</b> precisión</span>
+            ${ratingCell(ratings[r.id])}
+          </li>`,
+          )
+          .join('')
+      );
+    })
+    .join('');
+}
+
+function chart(
+  series: Series[],
+  opts: { yMax?: number; limit?: number; xLabel?: (n: number) => string; from1?: boolean },
+): string {
   const W = 600;
   const H = 200;
   const pad = { l: 34, r: 10, t: 10, b: 22 };
@@ -180,7 +261,9 @@ function chart(series: Series[], opts: { yMax?: number; limit?: number }): strin
   if (opts.limit !== undefined) {
     parts.push(`<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(opts.limit)}" y2="${y(opts.limit)}" class="limit"/>`);
   }
-  parts.push(`<text x="${W - pad.r}" y="${H - 4}" class="axis" text-anchor="end">${maxLen}s</text>`);
+  const lastLabel = opts.xLabel ? opts.xLabel(maxLen) : `${maxLen}s`;
+  parts.push(`<text x="${W - pad.r}" y="${H - 4}" class="axis" text-anchor="end">${lastLabel}</text>`);
+  if (opts.from1) parts.push(`<text x="${pad.l}" y="${H - 4}" class="axis">${opts.xLabel ? opts.xLabel(1) : '1'}</text>`);
 
   for (const s of series) {
     if (s.samples.length < 2) continue;

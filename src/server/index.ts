@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   GAME_MODES,
+  QUEUES,
   normalizeRoomCode,
   sanitizeName,
   type ClientMessage,
@@ -166,7 +167,7 @@ wss.on('connection', (ws: WebSocket) => {
 
         let room: Room | undefined;
         if (msg.quick !== undefined) {
-          if (!GAME_MODES.includes(msg.quick)) return conn.send({ t: 'error', code: 'bad_message', msg: 'Modo no válido' });
+          if (!QUEUES.includes(msg.quick)) return conn.send({ t: 'error', code: 'bad_message', msg: 'Modo no válido' });
           room = rooms.findPublic(msg.quick);
         } else if (typeof msg.room !== 'string' || msg.room === '') {
           room = rooms.create();
@@ -186,7 +187,7 @@ wss.on('connection', (ws: WebSocket) => {
         if (session.room && session.playerId) session.room.setMode(session.playerId, msg.mode);
         return;
       case 'keys':
-        if (session.room && session.playerId) session.room.handleKeys(session.playerId, msg.k, Number(msg.s ?? 0));
+        if (session.room && session.playerId) session.room.handleKeys(session.playerId, msg.k, Number(msg.s ?? 0), msg.r);
         return;
       case 'leave':
         if (session.room && session.playerId) session.room.removePlayer(session.playerId);

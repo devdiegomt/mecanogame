@@ -22,3 +22,10 @@ test('multijugador: el orden importa y los puntos se conservan aprox.', () => {
 test('un solo jugador no cambia', () => {
   assert.deepEqual(eloUpdate([1234]), [1234]);
 });
+
+test('empates: los compañeros de equipo cambian lo mismo', () => {
+  const after = eloUpdate([1000, 1000, 1000, 1000], [1, 1, 2, 2]);
+  assert.equal(after[0], after[1]);
+  assert.equal(after[2], after[3]);
+  assert.ok(after[0]! > 1000 && after[2]! < 1000);
+});

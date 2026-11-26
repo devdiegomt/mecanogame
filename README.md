@@ -7,22 +7,22 @@ Batalla) y un ranking con puntuación Elo para cada uno.
 
 ## Modos de juego
 
-**🏁 Carrera.** Todos escriben el mismo texto a la vez y gana quien termine primero. Las palabras ya
-completadas no se pueden borrar y los errores hay que corregirlos para avanzar.
-
-**⚔️ Batalla.** Cada jugador tiene una columna de palabras que crece sola (la misma palabra para todos, y
-cada vez más deprisa). Escribe la palabra de abajo para quitarla. Cada 3 palabras seguidas sin fallos
-mandas un ataque: palabras basura difíciles (ñandú, cigüeña, ¿Qué?…) al rival con la columna más vacía.
-Los ataques tardan 1,5 s en llegar y, si haces combo mientras tanto, los anulas. Si tu columna pasa de
-12 palabras, quedas eliminado. Gana el último en pie. Jugando solo es un modo supervivencia.
+| Modo | Reglas |
+|---|---|
+| 🏁 **Carrera** | Todos escriben el mismo texto; gana quien termine primero. Las palabras completadas no se pueden borrar y los errores hay que corregirlos para avanzar. |
+| ⚔️ **Batalla** | Cada jugador tiene una columna de palabras que crece sola. Escribe la de abajo para quitarla. Cada 3 palabras sin fallos mandas palabras basura al rival con la columna más vacía (se pueden anular con combos mientras llegan). Si tu columna pasa de 12 palabras, fuera. Solo, es supervivencia. |
+| 💀 **Eliminatoria** | Rondas de frases cortas con tiempo límite cada vez menor. En cada ronda cae el último en terminar (y quien no llegue a tiempo). Gana el último en pie; solo, se cuentan las rondas superadas. |
+| 🎯 **Muerte súbita** | Una carrera en la que un solo error te elimina. Gana quien termine; si caen todos, quien llegó más lejos. |
+| 🤝 **Relevos** | Dos equipos al azar y equilibrados. El texto se divide en tramos y cada equipo se turna para escribirlos: sólo escribe quien tiene el turno y el resto lo ve en directo. Gana el primer equipo en terminar. En el ranking, los compañeros empatan entre sí. |
+| 👻 **A ciegas** | Una carrera en la que el tramo (3 palabras) que estás escribiendo se oculta en cuanto lo empiezas: hay que leerlo antes y escribirlo de memoria. Los siguientes sí se ven. |
 
 ## Online y ranking
 
-- **Jugar online**: eliges modo y el servidor te mete en la sala pública con más gente esperando (o crea
-  una). Sin botón de "listo": con 2 jugadores empieza a los 15 s, con 4 o más a los 5 s, y con 8 al instante.
+- **Jugar online**: hay tres colas (🏁 Carrera, ⚔️ Batalla y 🎲 Variado, que cambia de modo en cada
+  partida). El servidor te mete en la sala pública con más gente esperando de esa cola (o crea una). Sin botón de "listo": con 2 jugadores empieza a los 15 s, con 4 o más a los 5 s, y con 8 al instante.
   Tras los resultados, la sala vuelve sola al lobby para la siguiente partida.
 - **Salas privadas**: código de 4 letras y enlace de invitación; el modo se elige en el lobby.
-- **Ranking Elo** por modo: todos empiezan con 1000. Cuenta cualquier partida con 2 o más jugadores
+- **Ranking Elo** por modo (seis clasificaciones): todos empiezan con 1000. Cuenta cualquier partida con 2 o más jugadores
   (pública o privada). Si el mismo perfil está dos veces en una partida, no puntúa.
 - **Perfiles anónimos**: sin registro. El navegador guarda un id y una clave secreta; el servidor sólo
   guarda el hash de la clave. Borrar los datos del navegador es empezar de cero.
@@ -63,7 +63,7 @@ npm run build && npm start   # http://localhost:8080
 ```
 src/
   shared/    protocolo de mensajes y lógica de escritura (cliente y servidor)
-  server/    servidor HTTP + WebSocket, salas, modos de juego (race-game, battle-game) y textos
+  server/    servidor HTTP + WebSocket, salas, modos de juego (*-game.ts), ranking (store, rating) y textos
   client/    interfaz (TypeScript sin framework, Vite)
 ```
 

@@ -1,4 +1,4 @@
-import type { GameMode, LeaderboardEntry } from '../shared/protocol.ts';
+import { GAME_MODES, type GameMode, type LeaderboardEntry } from '../shared/protocol.ts';
 import type { AppContext, View } from './main.ts';
 import { $, MODE_INFO, esc, html, storage } from './ui.ts';
 
@@ -6,8 +6,9 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** Clasificación por modo. */
 export function rankingView(ctx: AppContext): View {
-  const modes: GameMode[] = ['race', 'battle'];
-  let mode: GameMode = storage.get('mecano:rankmode') === 'battle' ? 'battle' : 'race';
+  const modes = GAME_MODES;
+  const saved = storage.get('mecano:rankmode') as GameMode | null;
+  let mode: GameMode = saved && modes.includes(saved) ? saved : 'race';
   const myId = ctx.profile?.id ?? null;
 
   const el = html(`
