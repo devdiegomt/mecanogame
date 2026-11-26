@@ -1,7 +1,7 @@
 import type { PlayerInfo, ReflexSnapshot, RoomSnapshot } from '../shared/protocol.ts';
 import { PickPredictor, pickBufferHtml, scoreboardHtml } from './pick-view.ts';
 import { TypingBox } from './typing-view.ts';
-import { $, esc, html } from './ui.ts';
+import { $, esc, html, setHtml } from './ui.ts';
 
 /** Pantalla de Reflejos. */
 export class ReflexView {
@@ -114,7 +114,7 @@ export class ReflexView {
     $(this.el, '.round-tag').textContent = st.round ? `Ronda ${st.round}` : '';
     const wordEl = $(this.el, '.reflex-word');
     wordEl.classList.toggle('waiting', !st.word);
-    wordEl.innerHTML = st.word ? esc(st.word) : '<span class="ready">Preparados…</span>';
+    setHtml(wordEl, st.word ? `<span class="pop">${esc(st.word)}</span>` : '<span class="ready">Preparados…</span>');
     const ids = Object.keys(st.scores).sort((a, b) => (st.scores[b] ?? 0) - (st.scores[a] ?? 0));
     $(this.el, '.scoreboard').innerHTML = scoreboardHtml(this.players, ids, this.you, (id) => `${st.scores[id] ?? 0}/${st.target}`);
     this.box.textEl.innerHTML = st.word

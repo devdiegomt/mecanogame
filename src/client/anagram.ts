@@ -1,7 +1,7 @@
 import type { AnagramSnapshot, PlayerInfo, RoomSnapshot } from '../shared/protocol.ts';
 import { PickPredictor, pickBufferHtml, scoreboardHtml } from './pick-view.ts';
 import { TypingBox } from './typing-view.ts';
-import { $, esc, html } from './ui.ts';
+import { $, esc, html, setHtml } from './ui.ts';
 
 /** Pantalla de Anagramas: el primero en ordenar la palabra se lleva el punto. */
 export class AnagramView {
@@ -126,9 +126,12 @@ export class AnagramView {
     if (!st) return;
     $(this.el, '.round-tag').textContent = st.round > 0 ? `Ronda ${st.round}` : '';
     const letters = st.answer ?? st.scrambled;
-    $(this.el, '.tiles').innerHTML = st.round
-      ? [...letters].map((l) => `<span class="tile ${st.answer ? 'solved' : ''}">${esc(l)}</span>`).join('')
-      : '<span class="muted">Preparados…</span>';
+    setHtml(
+      $(this.el, '.tiles'),
+      st.round
+        ? [...letters].map((l) => `<span class="tile ${st.answer ? 'solved' : ''}">${esc(l)}</span>`).join('')
+        : '<span class="muted">Preparados…</span>',
+    );
     $(this.el, '.anagram-sub').innerHTML =
       st.answer || !st.round
         ? ''

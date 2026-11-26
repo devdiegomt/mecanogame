@@ -2,7 +2,7 @@ import { compareWords } from '../shared/freetype.ts';
 import type { MemorySnapshot, PlayerInfo, RoomSnapshot } from '../shared/protocol.ts';
 import { FreeTyper, KEY_SUBMIT, freeStatusHtml } from './free-view.ts';
 import { TypingBox } from './typing-view.ts';
-import { $, esc, html } from './ui.ts';
+import { $, esc, html, setHtml } from './ui.ts';
 
 /** Pantalla de Memoria. */
 export class MemoryView {
@@ -111,22 +111,26 @@ export class MemoryView {
     const words = $(this.el, '.memory-words');
     const sub = $(this.el, '.memory-sub');
     if (st.phase === 'show' && st.words) {
-      words.innerHTML = st.words.map((w, i) => `<span class="mem-word" style="--i:${i}">${esc(w)}</span>`).join('');
+      setHtml(words, st.words.map((w, i) => `<span class="mem-word" style="--i:${i}">${esc(w)}</span>`).join(''));
       sub.textContent = `Memoriza estas ${st.words.length} palabras, en orden`;
     } else if (st.phase === 'type') {
-      words.innerHTML = Array.from({ length: st.wordCount }, (_, i) => `<span class="mem-word hidden">${i + 1}</span>`).join('');
+      setHtml(words, Array.from({ length: st.wordCount }, (_, i) => `<span class="mem-word hidden">${i + 1}</span>`).join(''));
       sub.textContent = 'Escríbelas separadas por espacios y pulsa Intro';
     } else if (st.phase === 'reveal' && st.words) {
       const mine = st.players.find((p) => p.id === this.you);
       const cmp = compareWords(mine?.text ?? this.typer.state.text, st.words);
-      words.innerHTML = cmp
-        .map(
-          (c) => `<span class="mem-word ${c.ok ? 'ok' : 'bad'}">${esc(c.word)}${!c.ok && c.got ? `<small>${esc(c.got)}</small>` : ''}</span>`,
-        )
-        .join('');
+      setHtml(
+        words,
+        cmp
+          .map(
+            (c) =>
+              `<span class="mem-word ${c.ok ? 'ok' : 'bad'}">${esc(c.word)}${!c.ok && c.got ? `<small>${esc(c.got)}</small>` : ''}</span>`,
+          )
+          .join(''),
+      );
       sub.textContent = mine?.points != null ? `+${mine.points} puntos esta ronda` : '';
     } else {
-      words.innerHTML = '<span class="muted">Preparados…</span>';
+      setHtml(words, '<span class="muted">Preparados…</span>');
       sub.textContent = '';
     }
     this.box.textEl.innerHTML = this.typer.html(st.phase === 'type' ? 'Escribe las palabras…' : '');

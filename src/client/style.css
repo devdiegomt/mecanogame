@@ -96,6 +96,7 @@ small { color: var(--muted); font-weight: 400; }
 .btn:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+.btn:disabled { opacity: 0.45; cursor: default; transform: none; }
 .btn.primary.waiting { background: var(--surface-2); border-color: var(--border); color: var(--muted); }
 .btn.big { font-size: 1.1rem; padding: 14px 20px; }
 .btn.small { font-size: 0.875rem; padding: 6px 12px; }
@@ -765,9 +766,10 @@ input {
 /* ---------- Reflejos, Memoria y Dictado ---------- */
 
 .reflex-card { text-align: center; padding: 34px 12px; }
-.reflex-word { font-family: var(--mono); font-size: clamp(2.2rem, 10vw, 3.6rem); font-weight: 800; color: var(--accent); animation: pop 0.18s ease-out; }
+.reflex-word { font-family: var(--mono); font-size: clamp(2.2rem, 10vw, 3.6rem); font-weight: 800; color: var(--accent); }
 .reflex-word.waiting { color: var(--muted); font-size: 1.4rem; font-weight: 600; animation: none; }
 .reflex-word .ready { animation: breathe 1.2s ease-in-out infinite; display: inline-block; }
+.reflex-word .pop { display: inline-block; animation: pop 0.18s ease-out; }
 @keyframes pop { from { transform: scale(0.6); opacity: 0; } }
 @keyframes breathe { 50% { opacity: 0.4; } }
 

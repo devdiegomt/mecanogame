@@ -62,6 +62,17 @@ export function html<T extends HTMLElement = HTMLElement>(markup: string): T {
   return tpl.content.firstElementChild as T;
 }
 
+/**
+ * Cambia el HTML de un elemento sólo si es distinto. Así no se reinician las
+ * animaciones de entrada cuando el estado llega varias veces por segundo.
+ */
+export function setHtml(el: HTMLElement, markup: string): void {
+  if (el.dataset.html !== markup) {
+    el.innerHTML = markup;
+    el.dataset.html = markup;
+  }
+}
+
 export function $<T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string): T {
   const el = root.querySelector<T>(sel);
   if (!el) throw new Error(`No encontrado: ${sel}`);
