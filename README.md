@@ -45,17 +45,29 @@ src/
 
 ## Despliegue en Fly.io
 
-1. Instala `flyctl` y entra con `fly auth login`.
-2. Cambia `app = "mecanogame"` en `fly.toml` por un nombre único (o deja que `fly launch` lo proponga).
-3. Despliega:
+### Automático con GitHub Actions (recomendado, sin instalar nada)
 
-   ```bash
-   fly launch --copy-config --no-deploy
-   fly deploy
-   fly scale count 1
-   ```
+Cada push a la rama principal pasa los tests y despliega en Fly.io
+(`.github/workflows/deploy.yml`). Sólo hay que configurarlo una vez:
 
-`fly scale count 1` es importante: las salas viven en la memoria del servidor, así que tiene que haber
+1. Crea una cuenta en [fly.io](https://fly.io) (pedirá una tarjeta cuando se acabe el crédito de prueba).
+2. En el panel de Fly.io, ve a **Tokens** y crea un token de **organización** (`personal`).
+   Cópialo entero (empieza por `FlyV1`).
+3. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**,
+   con nombre `FLY_API_TOKEN` y el token como valor.
+4. Ve a la pestaña **Actions**, elige "Tests y despliegue" y pulsa **Run workflow**.
+
+La primera vez crea la app (el nombre está en `fly.toml`) y la despliega. El resumen de la
+ejecución muestra la dirección del juego (`https://<app>.fly.dev`).
+
+### Manual con flyctl
+
+```bash
+fly auth login
+fly deploy --ha=false
+```
+
+`--ha=false` es importante: las salas viven en la memoria del servidor, así que tiene que haber
 una sola máquina. La máquina se apaga sola cuando no hay nadie jugando y arranca con la primera visita
 (tarda un par de segundos).
 

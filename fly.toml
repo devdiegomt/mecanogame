@@ -1,5 +1,5 @@
-# Configuración de Fly.io. Cambia `app` por un nombre único antes de `fly launch`.
-app = "mecanogame"
+# Configuración de Fly.io. El nombre de la app debe ser único en todo Fly.io.
+app = "mecanogame-m25yu"
 primary_region = "mad"
 
 [build]
