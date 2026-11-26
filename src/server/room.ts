@@ -1,25 +1,18 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   COUNTDOWN_MS,
+  GAME_MODES,
   MAX_PLAYERS,
   ROOM_CODE_LENGTH,
+  type GameMode,
   type PlayerInfo,
-  type PlayerProgress,
   type Phase,
-  type RaceResult,
   type RoomSnapshot,
   type ServerMessage,
-  type TextInfo,
 } from '../shared/protocol.ts';
-import {
-  applyKeys,
-  computeAccuracy,
-  computeWpm,
-  correctPrefix,
-  initialTyping,
-  isFinished,
-  type TypingState,
-} from '../shared/typing.ts';
+import { BattleGame } from './battle-game.ts';
+import type { Game, GameHost, GameResults } from './game.ts';
+import { RaceGame } from './race-game.ts';
 import { TEXTS, pickText } from './texts.ts';
 
 /** Algo a lo que se le pueden mandar mensajes (un WebSocket, o un doble en los tests). */
@@ -41,11 +34,7 @@ interface Player {
   ready: boolean;
   conn: Connection | null;
   disconnectedAt: number | null;
-  inRace: boolean;
-  typing: TypingState;
-  finishedAtMs: number | null;
-  place: number | null;
-  samples: number[];
+  inGame: boolean;
   tokens: number;
   tokensAt: number;
 }
@@ -54,22 +43,27 @@ export class Room {
   readonly code: string;
   private players = new Map<string, Player>();
   private phase: Phase = 'lobby';
-  private textIndex = -1;
+  private mode: GameMode = 'race';
+  private game: Game | null = null;
+  private results: GameResults | null = null;
   private recentTexts: number[] = [];
   private countdownEndsAt = 0;
-  private raceStartedAt = 0;
-  private timeLimitMs = 0;
-  private finishCount = 0;
-  private results: RaceResult[] | null = null;
   private countdownTimer: NodeJS.Timeout | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
-  private lastSampleAt = 0;
+  private readonly host: GameHost;
 
   constructor(
     code: string,
     private readonly now: () => number = Date.now,
   ) {
     this.code = code;
+    this.host = {
+      now: () => this.now(),
+      send: (id, msg) => this.players.get(id)?.conn?.send(msg),
+      broadcast: (msg) => this.broadcast(msg),
+      isConnected: (id) => this.players.get(id)?.conn != null,
+      changed: () => this.broadcastSnapshot(),
+    };
   }
 
   get size(): number {
@@ -98,11 +92,7 @@ export class Room {
       ready: false,
       conn,
       disconnectedAt: null,
-      inRace: false,
-      typing: initialTyping(),
-      finishedAtMs: null,
-      place: null,
-      samples: [],
+      inGame: false,
       tokens: KEY_BURST,
       tokensAt: this.now(),
     });
@@ -119,8 +109,8 @@ export class Room {
     p.disconnectedAt = null;
     conn.send({ t: 'joined', you: p.id, code: this.code });
     this.broadcastSnapshot();
-    if (p.inRace && (this.phase === 'race' || this.phase === 'countdown')) {
-      conn.send({ t: 'resync', typing: p.typing });
+    if (p.inGame && this.game && (this.phase === 'playing' || this.phase === 'countdown')) {
+      this.game.reconnected(playerId);
     }
   }
 
@@ -132,14 +122,14 @@ export class Room {
     p.disconnectedAt = this.now();
     this.broadcastSnapshot();
     this.checkStart();
-    this.checkRaceEnd();
+    this.checkGameEnd();
   }
 
   removePlayer(playerId: string): void {
     if (!this.players.delete(playerId)) return;
     this.broadcastSnapshot();
     this.checkStart();
-    this.checkRaceEnd();
+    this.checkGameEnd();
   }
 
   /** Elimina a los desconectados que superan el tiempo de gracia. */
@@ -154,45 +144,46 @@ export class Room {
 
   setReady(playerId: string, ready: boolean): void {
     const p = this.players.get(playerId);
-    if (!p || (this.phase !== 'lobby' && this.phase !== 'results')) return;
+    if (!p || !this.inLobby) return;
     p.ready = ready;
     this.broadcastSnapshot();
     this.checkStart();
   }
 
-  handleKeys(playerId: string, keys: string): void {
+  setMode(playerId: string, mode: GameMode): void {
+    if (!this.players.has(playerId) || !this.inLobby || !GAME_MODES.includes(mode) || mode === this.mode) return;
+    this.mode = mode;
+    // Cambiar de modo anula los "listo": que todos lo vean antes de empezar
+    for (const p of this.players.values()) p.ready = false;
+    if (this.phase === 'results') {
+      this.phase = 'lobby';
+      this.results = null;
+      this.game = null;
+    }
+    this.broadcastSnapshot();
+  }
+
+  handleKeys(playerId: string, keys: string, seq: number): void {
     const p = this.players.get(playerId);
-    if (!p || this.phase !== 'race' || !p.inRace || p.finishedAtMs !== null) return;
+    if (!p || this.phase !== 'playing' || !p.inGame || !this.game) return;
     if (typeof keys !== 'string' || keys.length === 0 || keys.length > 64) return;
 
     // Limitador de ritmo: impide pegar texto o enviar teclas a velocidades imposibles
     const t = this.now();
     p.tokens = Math.min(KEY_BURST, p.tokens + ((t - p.tokensAt) / 1000) * KEYS_PER_SECOND);
     p.tokensAt = t;
-    const count = [...keys].length;
-    let accepted = keys;
-    if (count > p.tokens) {
-      accepted = [...keys].slice(0, Math.floor(p.tokens)).join('');
-    }
-    p.tokens -= [...accepted].length;
+    const chars = [...keys];
+    const accepted = chars.length > p.tokens ? chars.slice(0, Math.floor(p.tokens)) : chars;
+    p.tokens -= accepted.length;
 
-    const text = this.text!.text;
-    p.typing = applyKeys(text, p.typing, accepted);
-    if (accepted !== keys) p.conn?.send({ t: 'resync', typing: p.typing });
-
-    if (isFinished(text, p.typing)) {
-      p.finishedAtMs = t - this.raceStartedAt;
-      p.place = ++this.finishCount;
-      p.samples.push(Math.round(this.wpmOf(p)));
-      this.broadcastSnapshot();
-      this.checkRaceEnd();
-    }
+    this.game.handleKeys(playerId, accepted.join(''), seq, accepted.length !== chars.length);
+    this.checkGameEnd();
   }
 
   // ---------------- Flujo de la partida ----------------
 
-  private get text(): TextInfo | undefined {
-    return TEXTS[this.textIndex];
+  private get inLobby(): boolean {
+    return this.phase === 'lobby' || this.phase === 'results';
   }
 
   private connectedPlayers(): Player[] {
@@ -200,7 +191,7 @@ export class Room {
   }
 
   private checkStart(): void {
-    if (this.phase !== 'lobby' && this.phase !== 'results') return;
+    if (!this.inLobby) return;
     const connected = this.connectedPlayers();
     if (connected.length === 0 || !connected.every((p) => p.ready)) return;
     this.startCountdown();
@@ -209,101 +200,68 @@ export class Room {
   private startCountdown(): void {
     this.phase = 'countdown';
     this.results = null;
-    this.textIndex = pickText(this.recentTexts);
-    this.recentTexts = [...this.recentTexts, this.textIndex].slice(-Math.floor(TEXTS.length / 2));
-    const len = this.text!.text.length;
-    // Tiempo límite generoso: ~20 PPM para terminar, entre 1 y 4 minutos
-    this.timeLimitMs = Math.min(240_000, Math.max(60_000, len * 600));
 
+    const participants: { id: string; name: string; color: number }[] = [];
     for (const p of this.players.values()) {
-      p.inRace = p.conn !== null && p.ready;
+      p.inGame = p.conn !== null && p.ready;
       p.ready = false;
-      p.typing = initialTyping();
-      p.finishedAtMs = null;
-      p.place = null;
-      p.samples = [];
       p.tokens = KEY_BURST;
+      if (p.inGame) participants.push({ id: p.id, name: p.name, color: p.color });
     }
-    this.finishCount = 0;
+
+    if (this.mode === 'battle') {
+      this.game = new BattleGame(this.host, participants);
+    } else {
+      const textIndex = pickText(this.recentTexts);
+      this.recentTexts = [...this.recentTexts, textIndex].slice(-Math.floor(TEXTS.length / 2));
+      this.game = new RaceGame(this.host, participants, textIndex);
+    }
+
     this.countdownEndsAt = this.now() + COUNTDOWN_MS;
     this.broadcastSnapshot();
-    this.countdownTimer = setTimeout(() => this.startRace(), COUNTDOWN_MS);
+    this.countdownTimer = setTimeout(() => this.startGame(), COUNTDOWN_MS);
   }
 
-  private startRace(): void {
+  private startGame(): void {
     this.countdownTimer = null;
-    this.phase = 'race';
-    this.raceStartedAt = this.now();
-    this.lastSampleAt = this.raceStartedAt;
-    for (const p of this.players.values()) p.tokensAt = this.raceStartedAt;
+    this.phase = 'playing';
+    const t = this.now();
+    for (const p of this.players.values()) p.tokensAt = t;
+    this.game!.start();
     this.broadcastSnapshot();
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
   }
 
   private tick(): void {
-    if (this.phase !== 'race') return;
-    const t = this.now();
-    const elapsed = t - this.raceStartedAt;
-
-    if (t - this.lastSampleAt >= 1000) {
-      this.lastSampleAt += 1000;
-      for (const p of this.players.values()) {
-        if (p.inRace && p.finishedAtMs === null) p.samples.push(Math.round(this.wpmOf(p)));
-      }
-    }
-
-    this.broadcast({ t: 'progress', elapsedMs: elapsed, progress: this.progress() });
-    if (elapsed >= this.timeLimitMs) this.endRace();
+    if (this.phase !== 'playing' || !this.game) return;
+    this.game.tick();
+    this.checkGameEnd();
   }
 
-  private checkRaceEnd(): void {
+  private checkGameEnd(): void {
     if (this.phase === 'countdown') {
       // Si se van todos durante la cuenta atrás, volver al lobby
-      if (!this.racers().some((p) => p.conn !== null)) this.backToLobby();
+      const anyone = [...this.players.values()].some((p) => p.inGame && p.conn !== null);
+      if (!anyone) this.backToLobby();
       return;
     }
-    if (this.phase !== 'race') return;
-    const stillRacing = this.racers().filter((p) => p.conn !== null && p.finishedAtMs === null);
-    if (stillRacing.length === 0) this.endRace();
+    if (this.phase === 'playing' && this.game?.isOver()) this.endGame();
   }
 
-  private racers(): Player[] {
-    return [...this.players.values()].filter((p) => p.inRace);
-  }
-
-  private endRace(): void {
+  private endGame(): void {
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = null;
     this.phase = 'results';
-
-    this.results = this.racers()
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        color: p.color,
-        place: p.place,
-        wpm: Math.round(this.wpmOf(p)),
-        acc: computeAccuracy(p.typing),
-        timeMs: p.finishedAtMs,
-        pos: correctPrefix(this.text!.text, p.typing.typed),
-        samples: p.samples,
-      }))
-      .sort((a, b) => {
-        if (a.place !== null && b.place !== null) return a.place - b.place;
-        if (a.place !== null) return -1;
-        if (b.place !== null) return 1;
-        return b.pos - a.pos;
-      });
-
+    this.results = this.game!.results();
     this.broadcastSnapshot();
   }
 
   private backToLobby(): void {
-    if (this.countdownTimer) clearTimeout(this.countdownTimer);
-    if (this.tickTimer) clearInterval(this.tickTimer);
+    this.dispose();
     this.countdownTimer = this.tickTimer = null;
     this.phase = 'lobby';
-    for (const p of this.players.values()) p.inRace = false;
+    this.game = null;
+    for (const p of this.players.values()) p.inGame = false;
     this.broadcastSnapshot();
   }
 
@@ -315,22 +273,6 @@ export class Room {
 
   // ---------------- Estado y envío ----------------
 
-  private wpmOf(p: Player): number {
-    const elapsed = p.finishedAtMs ?? this.now() - this.raceStartedAt;
-    return computeWpm(correctPrefix(this.text!.text, p.typing.typed), elapsed);
-  }
-
-  private progress(): PlayerProgress[] {
-    const text = this.text!.text;
-    return this.racers().map((p) => ({
-      id: p.id,
-      pos: correctPrefix(text, p.typing.typed),
-      wpm: Math.round(this.wpmOf(p)),
-      acc: computeAccuracy(p.typing),
-      place: p.place,
-    }));
-  }
-
   snapshot(): RoomSnapshot {
     const players: PlayerInfo[] = [...this.players.values()].map((p) => ({
       id: p.id,
@@ -338,17 +280,17 @@ export class Room {
       color: p.color,
       ready: p.ready,
       connected: p.conn !== null,
-      inRace: p.inRace,
+      inGame: p.inGame,
     }));
-    const snap: RoomSnapshot = { code: this.code, phase: this.phase, players };
-    if (this.phase !== 'lobby') snap.text = this.text;
+    const snap: RoomSnapshot = { code: this.code, phase: this.phase, mode: this.mode, players };
+    if (this.game && this.phase !== 'lobby') Object.assign(snap, this.game.snapshot(this.phase === 'playing'));
     if (this.phase === 'countdown') snap.countdownMs = Math.max(0, this.countdownEndsAt - this.now());
-    if (this.phase === 'race') {
-      snap.elapsedMs = this.now() - this.raceStartedAt;
-      snap.timeLimitMs = this.timeLimitMs;
-      snap.progress = this.progress();
+    if (this.phase === 'results' && this.results) {
+      // En resultados no hace falta el estado de la partida, sólo los resultados
+      delete snap.progress;
+      delete snap.battle;
+      Object.assign(snap, this.results);
     }
-    if (this.phase === 'results' && this.results) snap.results = this.results;
     return snap;
   }
 

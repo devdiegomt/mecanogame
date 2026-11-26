@@ -1,5 +1,6 @@
 /** Mensajes intercambiados por WebSocket entre cliente y servidor. */
 
+import type { BattleWord } from './battle.ts';
 import type { TypingState } from './typing.ts';
 
 export const MAX_PLAYERS = 8;
@@ -7,7 +8,9 @@ export const MAX_NAME_LENGTH = 16;
 export const ROOM_CODE_LENGTH = 4;
 export const COUNTDOWN_MS = 3000;
 
-export type Phase = 'lobby' | 'countdown' | 'race' | 'results';
+export type Phase = 'lobby' | 'countdown' | 'playing' | 'results';
+export type GameMode = 'race' | 'battle';
+export const GAME_MODES: GameMode[] = ['race', 'battle'];
 
 export interface PlayerInfo {
   id: string;
@@ -16,9 +19,11 @@ export interface PlayerInfo {
   color: number;
   ready: boolean;
   connected: boolean;
-  /** Participa en la carrera actual (false = se unió a mitad y está mirando). */
-  inRace: boolean;
+  /** Participa en la partida actual (false = se unió a mitad y está mirando). */
+  inGame: boolean;
 }
+
+// ---------- Carrera ----------
 
 export interface PlayerProgress {
   id: string;
@@ -49,19 +54,66 @@ export interface TextInfo {
   source?: string;
 }
 
+// ---------- Batalla ----------
+
+export interface BattlePlayerState {
+  id: string;
+  /** Palabras en la columna; la primera es la que hay que escribir. */
+  stack: BattleWord[];
+  typed: string;
+  combo: number;
+  wordErr: boolean;
+  /** Palabras basura que están a punto de llegar. */
+  pending: number;
+  alive: boolean;
+  place: number | null;
+  /** Último número de secuencia de teclas procesado (para la predicción del cliente). */
+  ack: number;
+}
+
+export interface BattleSnapshot {
+  elapsedMs: number;
+  players: BattlePlayerState[];
+}
+
+export interface BattleResult {
+  id: string;
+  name: string;
+  color: number;
+  place: number | null;
+  survivedMs: number;
+  words: number;
+  wpm: number;
+  acc: number;
+  /** Palabras basura enviadas a rivales. */
+  attacks: number;
+  maxCombo: number;
+  /** Palabras en la columna cada segundo, para la gráfica. */
+  samples: number[];
+}
+
+// ---------- Sala ----------
+
 export interface RoomSnapshot {
   code: string;
   phase: Phase;
+  mode: GameMode;
   players: PlayerInfo[];
-  /** Texto de la carrera (en countdown, race y results). */
-  text?: TextInfo;
   /** Milisegundos que faltan para empezar (en countdown). */
   countdownMs?: number;
-  /** Milisegundos desde el inicio de la carrera (en race). */
+
+  // Carrera
+  /** Texto de la carrera (en countdown, playing y results). */
+  text?: TextInfo;
+  /** Milisegundos desde el inicio de la carrera (en playing). */
   elapsedMs?: number;
   timeLimitMs?: number;
   progress?: PlayerProgress[];
   results?: RaceResult[];
+
+  // Batalla
+  battle?: BattleSnapshot;
+  battleResults?: BattleResult[];
 }
 
 // ---------- Cliente -> Servidor ----------
@@ -70,8 +122,9 @@ export type ClientMessage =
   /** Crear sala (sin `room`) o unirse/reconectar (con `room`). */
   | { t: 'hello'; name: string; room?: string; playerId?: string }
   | { t: 'ready'; ready: boolean }
-  /** Teclas pulsadas (ver KEY_BACKSPACE / KEY_DELETE_WORD). */
-  | { t: 'keys'; k: string }
+  | { t: 'mode'; mode: GameMode }
+  /** Teclas pulsadas (ver KEY_BACKSPACE / KEY_DELETE_WORD) con número de secuencia. */
+  | { t: 'keys'; k: string; s?: number }
   | { t: 'leave' };
 
 // ---------- Servidor -> Cliente ----------
@@ -84,6 +137,9 @@ export type ServerMessage =
   | { t: 'progress'; elapsedMs: number; progress: PlayerProgress[] }
   /** El servidor corrige el estado de escritura del cliente (reconexión, teclas descartadas). */
   | { t: 'resync'; typing: TypingState }
+  | { t: 'battle'; state: BattleSnapshot }
+  /** Un jugador ha atacado a otro. `canceled` = palabras que anuló de su propia cola. */
+  | { t: 'attack'; from: string; to: string | null; count: number; canceled: number }
   | { t: 'error'; code: ErrorCode; msg: string };
 
 export function sanitizeName(raw: unknown): string | null {

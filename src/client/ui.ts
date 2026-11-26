@@ -2,6 +2,11 @@
 
 export const PLAYER_COLORS = ['#f43f5e', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
 
+export const MODE_INFO = {
+  race: { icon: '🏁', name: 'Carrera', desc: 'Todos escriben el mismo texto. Gana quien termine primero.' },
+  battle: { icon: '⚔️', name: 'Batalla', desc: 'Vacía tu columna y ataca con combos. Gana el último en pie.' },
+} as const;
+
 export function colorOf(index: number): string {
   return PLAYER_COLORS[index % PLAYER_COLORS.length]!;
 }

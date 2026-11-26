@@ -6,6 +6,17 @@ Crea una sala, comparte el enlace con tus amigos y, cuando todos estén listos, 
 gana quien termine primero el texto. Al final se ven las palabras por minuto (PPM), la precisión y una
 gráfica de velocidad de cada jugador.
 
+## Modos de juego
+
+**🏁 Carrera.** Todos escriben el mismo texto a la vez y gana quien termine primero. Las palabras ya
+completadas no se pueden borrar y los errores hay que corregirlos para avanzar.
+
+**⚔️ Batalla.** Cada jugador tiene una columna de palabras que crece sola (la misma palabra para todos, y
+cada vez más deprisa). Escribe la palabra de abajo para quitarla. Cada 3 palabras seguidas sin fallos
+mandas un ataque: palabras basura difíciles (ñandú, cigüeña, ¿Qué?…) al rival con la columna más vacía.
+Los ataques tardan 1,5 s en llegar y, si haces combo mientras tanto, los anulas. Si tu columna pasa de
+12 palabras, quedas eliminado. Gana el último en pie. Jugando solo es un modo supervivencia.
+
 ## Cómo funciona
 
 - **Salas privadas** de hasta 8 jugadores con un código de 4 letras (`https://…/#ABCD`).
@@ -15,7 +26,8 @@ gráfica de velocidad de cada jugador.
 - **Español de verdad**: tildes con teclas muertas, ñ, ü, ¿? y ¡!. El teclado se captura leyendo lo que
   el navegador compone (no con `keydown`), así funcionan las tildes y los teclados móviles.
 - **Reconexión**: si se corta la conexión o recargas la página, vuelves a tu sitio (45 s de margen).
-- Las palabras ya completadas no se pueden borrar; los errores hay que corregirlos para avanzar.
+- **Predicción en el cliente** (Batalla): cada tecla se aplica al instante en pantalla y se reconcilia con
+  el estado del servidor usando números de secuencia, así no se nota la latencia.
 
 ## Desarrollo
 
@@ -39,7 +51,7 @@ npm run build && npm start   # http://localhost:8080
 ```
 src/
   shared/    protocolo de mensajes y lógica de escritura (cliente y servidor)
-  server/    servidor HTTP + WebSocket, salas y textos
+  server/    servidor HTTP + WebSocket, salas, modos de juego (race-game, battle-game) y textos
   client/    interfaz (TypeScript sin framework, Vite)
 ```
 
@@ -75,6 +87,5 @@ También funciona en cualquier sitio que ejecute el `Dockerfile` y admita WebSoc
 
 ## Próximos pasos
 
-- Modo **Batalla**: las combos sin errores mandan ataques a los rivales.
 - Emparejamiento rápido con desconocidos y ranking.
 - Sonidos, temas y textos personalizados por sala.

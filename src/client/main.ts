@@ -5,13 +5,15 @@ import {
   ROOM_CODE_LENGTH,
   normalizeRoomCode,
   sanitizeName,
+  type GameMode,
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
+import { BattleView } from './battle.ts';
 import { Net } from './net.ts';
 import { RaceView } from './race.ts';
 import { ResultsView } from './results.ts';
-import { $, colorOf, esc, html, storage } from './ui.ts';
+import { $, MODE_INFO, colorOf, esc, html, storage } from './ui.ts';
 
 interface View {
   el: HTMLElement;
@@ -62,6 +64,12 @@ function onMessage(msg: ServerMessage): void {
     case 'resync':
       if (state.view instanceof RaceView) state.view.resync(msg.typing);
       return;
+    case 'battle':
+      if (state.view instanceof BattleView) state.view.setState(msg.state);
+      return;
+    case 'attack':
+      if (state.view instanceof BattleView) state.view.onAttack(msg.from, msg.to, msg.count, msg.canceled);
+      return;
     case 'error':
       net.close();
       state.error = msg.msg;
@@ -105,6 +113,10 @@ function setReady(ready: boolean): void {
   net.send({ t: 'ready', ready });
 }
 
+function setMode(mode: GameMode): void {
+  net.send({ t: 'mode', mode });
+}
+
 // ---------------------------------------------------------------- vistas
 
 function render(): void {
@@ -113,7 +125,7 @@ function render(): void {
   if (!room || !state.you) key = state.code !== null || net.status === 'connecting' ? 'connecting' : 'home';
   else if (room.phase === 'lobby') key = 'lobby';
   else if (room.phase === 'results') key = 'results';
-  else key = 'race';
+  else key = room.mode;
 
   if (key !== state.viewKey || !state.view) {
     state.view?.destroy?.();
@@ -131,8 +143,10 @@ function createView(key: string, room: RoomSnapshot | null): View {
       return lobbyView(room!);
     case 'race':
       return new RaceView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
+    case 'battle':
+      return new BattleView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
     case 'results':
-      return new ResultsView(room!, state.you!, setReady, leave);
+      return new ResultsView(room!, state.you!, setReady, setMode, leave);
     case 'connecting':
       return { el: html(`<section class="screen center"><p class="muted">Conectando…</p></section>`) };
     default:
@@ -216,6 +230,17 @@ function lobbyView(room: RoomSnapshot): View {
         <div class="code">${esc(room.code)}</div>
         <button class="btn small copy">Copiar enlace de invitación</button>
       </div>
+      <div class="modes" role="radiogroup" aria-label="Modo de juego">
+        ${(['race', 'battle'] as GameMode[])
+          .map(
+            (m) => `<button class="mode-card" role="radio" data-mode="${m}">
+              <span class="mode-icon" aria-hidden="true">${MODE_INFO[m].icon}</span>
+              <b>${MODE_INFO[m].name}</b>
+              <span>${MODE_INFO[m].desc}</span>
+            </button>`,
+          )
+          .join('')}
+      </div>
       <div class="card">
         <h2 class="players-title">Jugadores <span class="count"></span></h2>
         <ul class="players"></ul>
@@ -238,8 +263,16 @@ function lobbyView(room: RoomSnapshot): View {
   const readyBtn = $<HTMLButtonElement>(el, '.ready-btn');
   readyBtn.addEventListener('click', () => setReady(readyBtn.dataset.ready !== 'true'));
   $(el, '.leave').addEventListener('click', leave);
+  el.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((b) =>
+    b.addEventListener('click', () => setMode(b.dataset.mode as GameMode)),
+  );
 
   const update = (r: RoomSnapshot) => {
+    el.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((b) => {
+      const selected = b.dataset.mode === r.mode;
+      b.classList.toggle('selected', selected);
+      b.setAttribute('aria-checked', String(selected));
+    });
     const me = r.players.find((p) => p.id === state.you);
     const connected = r.players.filter((p) => p.connected);
     const alone = connected.length <= 1;
@@ -259,7 +292,7 @@ function lobbyView(room: RoomSnapshot): View {
     readyBtn.classList.toggle('waiting', !!me?.ready);
     $(el, '.hint').textContent = alone
       ? 'Comparte el enlace con tus amigos, o practica mientras llegan.'
-      : 'La carrera empieza cuando todos estén listos.';
+      : `La ${r.mode === 'battle' ? 'batalla' : 'carrera'} empieza cuando todos estén listos.`;
   };
   update(room);
   return { el, update };

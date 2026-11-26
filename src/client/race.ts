@@ -48,7 +48,7 @@ export class RaceView {
     onLeave: () => void,
   ) {
     this.text = room.text!.text;
-    this.participant = room.players.find((p) => p.id === you)?.inRace ?? false;
+    this.participant = room.players.find((p) => p.id === you)?.inGame ?? false;
 
     this.el = html(`
       <section class="screen race">
@@ -99,14 +99,14 @@ export class RaceView {
     if (room.phase === 'countdown' && room.countdownMs !== undefined) {
       this.countdownEnd = performance.now() + room.countdownMs;
     }
-    if (room.phase === 'race' && !this.racing) {
+    if (room.phase === 'playing' && !this.racing) {
       this.racing = true;
       this.startLocal = performance.now() - (room.elapsedMs ?? 0);
       this.timeLimitMs = room.timeLimitMs ?? 0;
       this.goShownUntil = performance.now() + 700;
       if (this.participant) this.input.focus();
     }
-    this.syncLanes(room.players.filter((p) => p.inRace));
+    this.syncLanes(room.players.filter((p) => p.inGame));
     if (room.progress) this.setProgress(room.progress);
     this.tick();
   }

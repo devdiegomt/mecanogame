@@ -132,8 +132,11 @@ wss.on('connection', (ws: WebSocket) => {
       case 'ready':
         if (session.room && session.playerId) session.room.setReady(session.playerId, msg.ready === true);
         return;
+      case 'mode':
+        if (session.room && session.playerId) session.room.setMode(session.playerId, msg.mode);
+        return;
       case 'keys':
-        if (session.room && session.playerId) session.room.handleKeys(session.playerId, msg.k);
+        if (session.room && session.playerId) session.room.handleKeys(session.playerId, msg.k, Number(msg.s ?? 0));
         return;
       case 'leave':
         if (session.room && session.playerId) session.room.removePlayer(session.playerId);

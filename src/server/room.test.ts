@@ -30,7 +30,7 @@ function setup(n: number) {
 function typeAll(room: Room, id: string, text: string, cps = 10) {
   for (const ch of text) {
     mock.timers.tick(1000 / cps);
-    room.handleKeys(id, ch);
+    room.handleKeys(id, ch, 0);
   }
 }
 
@@ -42,7 +42,7 @@ test('la carrera empieza cuando todos están listos', () => {
   assert.equal(conns[0]!.room.phase, 'countdown');
   assert.ok(conns[0]!.room.text);
   mock.timers.tick(3000);
-  assert.equal(conns[1]!.room.phase, 'race');
+  assert.equal(conns[1]!.room.phase, 'playing');
 });
 
 test('carrera completa: orden de llegada y resultados', () => {
@@ -52,7 +52,7 @@ test('carrera completa: orden de llegada y resultados', () => {
   const text = conns[0]!.room.text!.text;
 
   typeAll(room, ids[1]!, text);
-  assert.equal(conns[0]!.room.phase, 'race');
+  assert.equal(conns[0]!.room.phase, 'playing');
   typeAll(room, ids[0]!, text);
 
   const snap = conns[0]!.room;
@@ -74,7 +74,7 @@ test('el limitador descarta texto pegado de golpe', () => {
   mock.timers.tick(3000);
   const text = conns[0]!.room.text!.text;
   mock.timers.tick(100);
-  room.handleKeys(ids[0]!, text.slice(0, 64));
+  room.handleKeys(ids[0]!, text.slice(0, 64), 0);
   const resync = conns[0]!.last('resync');
   assert.ok(resync, 'debería mandar resync');
   assert.ok(resync.typing.typed.length <= 45);
@@ -87,10 +87,10 @@ test('un jugador que entra a mitad de carrera sólo mira', () => {
   const late = new FakeConn();
   const lateId = room.addPlayer('Tarde', late);
   const me = late.room.players.find((p) => p.id === lateId)!;
-  assert.equal(me.inRace, false);
+  assert.equal(me.inGame, false);
   // Sus teclas se ignoran
-  room.handleKeys(lateId, 'abc');
-  assert.equal(conns[0]!.room.phase, 'race');
+  room.handleKeys(lateId, 'abc', 0);
+  assert.equal(conns[0]!.room.phase, 'playing');
 });
 
 test('reconexión durante la carrera conserva el progreso', () => {
@@ -144,4 +144,115 @@ test('la carrera termina por tiempo', () => {
   const snap = conns[0]!.room;
   assert.equal(snap.phase, 'results');
   assert.equal(snap.results![0]!.place, null);
+});
+
+// ---------------- Batalla ----------------
+
+function startBattle(n: number) {
+  const s = setup(n);
+  s.room.setMode(s.ids[0]!, 'battle');
+  s.ids.forEach((id) => s.room.setReady(id, true));
+  mock.timers.tick(3000);
+  return s;
+}
+
+function stateOf(conn: FakeConn, id: string) {
+  return conn.last('battle')!.state.players.find((p) => p.id === id)!;
+}
+
+/** Escribe la palabra de abajo de la columna, a ritmo humano. */
+function typeTopWord(room: Room, conn: FakeConn, id: string) {
+  const word = stateOf(conn, id).stack[0]!.w;
+  for (const ch of word) {
+    mock.timers.tick(60);
+    room.handleKeys(id, ch, 0);
+  }
+  mock.timers.tick(100); // que llegue el siguiente estado
+}
+
+test('cambiar de modo anula los "listo"', () => {
+  const { room, conns, ids } = setup(2);
+  room.setReady(ids[0]!, true);
+  room.setMode(ids[1]!, 'battle');
+  assert.equal(conns[0]!.room.mode, 'battle');
+  assert.ok(conns[0]!.room.players.every((p) => !p.ready));
+});
+
+test('batalla: todos empiezan con las mismas palabras', () => {
+  const { conns, ids } = startBattle(2);
+  mock.timers.tick(100);
+  const a = stateOf(conns[0]!, ids[0]!).stack.map((w) => w.w);
+  const b = stateOf(conns[0]!, ids[1]!).stack.map((w) => w.w);
+  assert.equal(a.length, 3);
+  assert.deepEqual(a, b);
+});
+
+test('batalla: escribir una palabra la quita de la columna', () => {
+  const { room, conns, ids } = startBattle(2);
+  mock.timers.tick(100);
+  const before = stateOf(conns[0]!, ids[0]!).stack;
+  typeTopWord(room, conns[0]!, ids[0]!);
+  const after = stateOf(conns[0]!, ids[0]!);
+  assert.equal(after.stack[0]!.w, before[1]!.w);
+  assert.equal(after.combo, 1);
+});
+
+test('batalla: un combo de 3 ataca al rival y llega tras el retraso', () => {
+  const { room, conns, ids } = startBattle(2);
+  mock.timers.tick(100);
+  for (let i = 0; i < 3; i++) typeTopWord(room, conns[0]!, ids[0]!);
+  const attack = conns[1]!.last('attack');
+  assert.ok(attack, 'debería haber un ataque');
+  assert.equal(attack.from, ids[0]);
+  assert.equal(attack.to, ids[1]);
+  assert.equal(attack.count, 1);
+  assert.equal(stateOf(conns[1]!, ids[1]!).pending, 1);
+  mock.timers.tick(1600);
+  const victim = stateOf(conns[1]!, ids[1]!);
+  assert.equal(victim.pending, 0);
+  assert.ok(victim.stack.some((w) => w.g === 1), 'debería tener una palabra basura');
+});
+
+test('batalla: un error rompe el combo', () => {
+  const { room, conns, ids } = startBattle(2);
+  mock.timers.tick(100);
+  typeTopWord(room, conns[0]!, ids[0]!);
+  room.handleKeys(ids[0]!, '#', 0);
+  mock.timers.tick(100);
+  assert.equal(stateOf(conns[0]!, ids[0]!).combo, 0);
+});
+
+test('batalla: quien no escribe se desborda y pierde', () => {
+  const { conns, ids } = startBattle(2);
+  // Sin escribir, la columna se llena: el que aguanta (nadie) empata... ambos se desbordan a la vez
+  mock.timers.tick(60_000);
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  const places = snap.battleResults!.map((r) => r.place).sort();
+  assert.deepEqual(places, [1, 2]);
+  assert.ok(ids.length === 2);
+});
+
+test('batalla: el que escribe gana al que no', () => {
+  const { room, conns, ids } = startBattle(2);
+  mock.timers.tick(100);
+  // El jugador 0 va limpiando su columna; el 1 no hace nada
+  for (let i = 0; i < 200 && conns[0]!.room.phase === 'playing'; i++) {
+    const me = stateOf(conns[0]!, ids[0]!);
+    if (me.stack.length > 0) typeTopWord(room, conns[0]!, ids[0]!);
+    else mock.timers.tick(500);
+  }
+  const results = conns[0]!.room.battleResults!;
+  assert.equal(results[0]!.id, ids[0]);
+  assert.equal(results[0]!.place, 1);
+  assert.ok(results[0]!.words > 0);
+});
+
+test('batalla en solitario: termina al desbordarse', () => {
+  const { conns } = startBattle(1);
+  mock.timers.tick(60_000);
+  const snap = conns[0]!.room;
+  assert.equal(snap.phase, 'results');
+  assert.equal(snap.battleResults!.length, 1);
+  assert.ok(snap.battleResults![0]!.survivedMs > 20_000);
 });
