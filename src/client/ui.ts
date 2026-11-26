@@ -16,6 +16,20 @@ export const MODE_INFO: Record<GameMode, { icon: string; name: string; desc: str
     hint: 'Mejor con 4 o más',
   },
   blind: { icon: '👻', name: 'A ciegas', desc: 'El tramo que escribes se oculta al empezarlo: léelo antes y escríbelo de memoria.' },
+  conquest: { icon: '🏴', name: 'Conquista', desc: 'Escribe palabras del tablero para quedarte sus casillas. Gana quien más territorio tenga.' },
+  anagram: { icon: '🔀', name: 'Anagramas', desc: 'Ordena las letras y escribe la palabra antes que nadie. Gana quien llegue a 7.' },
+  potato: { icon: '💣', name: 'Patata caliente', desc: 'Escribe la frase para pasar la bomba antes de que explote. El último con vidas gana.' },
+  defense: {
+    icon: '🛡️',
+    name: 'Defensa',
+    desc: 'Cooperativo: destruid juntos las palabras antes de que lleguen a la base. ¿Hasta qué oleada llegáis?',
+  },
+  boss: {
+    icon: '👑',
+    name: 'Uno contra todos',
+    desc: 'Uno es el jefe con mucha vida; el resto, el equipo. Cada palabra golpea al bando contrario.',
+    hint: 'El jefe rota',
+  },
 };
 
 export const QUEUE_INFO: Record<QueueId, { icon: string; name: string }> = {

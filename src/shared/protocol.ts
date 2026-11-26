@@ -9,8 +9,33 @@ export const ROOM_CODE_LENGTH = 4;
 export const COUNTDOWN_MS = 3000;
 
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'results';
-export type GameMode = 'race' | 'battle' | 'knockout' | 'sudden' | 'relay' | 'blind';
-export const GAME_MODES: GameMode[] = ['race', 'battle', 'knockout', 'sudden', 'relay', 'blind'];
+export type GameMode =
+  | 'race'
+  | 'battle'
+  | 'knockout'
+  | 'sudden'
+  | 'relay'
+  | 'blind'
+  | 'conquest'
+  | 'anagram'
+  | 'potato'
+  | 'defense'
+  | 'boss';
+export const GAME_MODES: GameMode[] = [
+  'race',
+  'battle',
+  'knockout',
+  'sudden',
+  'relay',
+  'blind',
+  'conquest',
+  'anagram',
+  'potato',
+  'defense',
+  'boss',
+];
+/** Modos cooperativos: no puntúan en el Elo, guardan récord. */
+export const COOP_MODES: GameMode[] = ['defense'];
 /** Colas de emparejamiento: un modo concreto o "variado" (cambia en cada partida). */
 export type QueueId = 'race' | 'battle' | 'mix';
 export const QUEUES: QueueId[] = ['race', 'battle', 'mix'];
@@ -181,6 +206,141 @@ export interface RelayResult {
   teamTimeMs: number | null;
 }
 
+// ---------- Juegos de palabras sueltas (Conquista, Anagramas, Defensa) ----------
+
+/** Lo escrito por cada jugador en los juegos de "escribe una de estas palabras". */
+export interface PickPlayerState {
+  id: string;
+  buffer: string;
+  /** Último número de secuencia de teclas procesado (para la predicción del cliente). */
+  ack: number;
+}
+
+// ---------- Conquista ----------
+
+export const CONQUEST_SIZE = 4;
+
+export interface ConquestCell {
+  word: string;
+  /** Dueño de la casilla (id de jugador) o null. */
+  owner: string | null;
+}
+
+export interface ConquestSnapshot {
+  cells: ConquestCell[];
+  leftMs: number;
+  durationMs: number;
+  scores: Record<string, number>;
+  players: PickPlayerState[];
+}
+
+// ---------- Anagramas ----------
+
+export interface AnagramSnapshot {
+  round: number;
+  /** Letras desordenadas (en mayúsculas). */
+  scrambled: string;
+  /** Pista: primeras letras de la solución que ya se muestran. */
+  hint: string;
+  /** Solución (sólo al terminar la ronda). */
+  answer: string | null;
+  /** Quién acertó la última ronda (null = nadie). */
+  winner: string | null;
+  leftMs: number;
+  /** Pausa entre rondas. */
+  intermissionMs: number | null;
+  target: number;
+  scores: Record<string, number>;
+  players: PickPlayerState[];
+}
+
+// ---------- Patata caliente ----------
+
+export interface PotatoSnapshot {
+  /** Quién tiene la bomba. */
+  holder: string | null;
+  phrase: string;
+  typed: string;
+  /** Número de pase (para que las teclas no se apliquen al siguiente). */
+  pass: number;
+  lives: Record<string, number>;
+  /** Orden de juego (sólo vivos). */
+  order: string[];
+  /** Pausa tras una explosión: quién explotó y ms que quedan. */
+  boom: { victim: string; leftMs: number } | null;
+  /** Segundos que lleva encendida la mecha (la duración total es secreta). */
+  fuseMs: number;
+  passes: Record<string, number>;
+}
+
+// ---------- Defensa cooperativa ----------
+
+export interface DefenseWord {
+  id: number;
+  w: string;
+  /** Carril (fila) 0..DEFENSE_LANES-1. */
+  lane: number;
+  /** Avance hacia la base: 0 = acaba de salir, 1 = llega. */
+  progress: number;
+  /** Avance por segundo. */
+  speed: number;
+}
+
+export const DEFENSE_LANES = 6;
+
+export interface DefenseSnapshot {
+  wave: number;
+  lives: number;
+  maxLives: number;
+  words: DefenseWord[];
+  /** Pausa entre oleadas. */
+  breakMs: number | null;
+  /** Palabras destruidas por cada jugador. */
+  kills: Record<string, number>;
+  players: PickPlayerState[];
+}
+
+// ---------- Uno contra todos ----------
+
+export interface BossFighter {
+  id: string;
+  hp: number;
+  maxHp: number;
+  /** Próximas palabras (la primera es la que hay que escribir). */
+  queue: BattleWord[];
+  typed: string;
+  wordErr: boolean;
+  ack: number;
+  damage: number;
+}
+
+export interface BossSnapshot {
+  /** Id del jefe, o "bot" si es el jefe automático. */
+  boss: string;
+  fighters: BossFighter[];
+  /** A quién golpeará la próxima palabra del jefe. */
+  target: string | null;
+  leftMs: number;
+  durationMs: number;
+}
+
+// ---------- Resultados genéricos de los juegos nuevos ----------
+
+export interface ScoreResult {
+  id: string;
+  name: string;
+  color: number;
+  place: number | null;
+  /** Puesto para el ranking (iguales = empate). */
+  rank: number;
+  score: number;
+  scoreLabel: string;
+  wpm: number;
+  acc: number;
+  /** Dato extra para mostrar (p. ej. "👑 Jefe" o "❤️ 2"). */
+  extra?: string;
+}
+
 // ---------- Ranking ----------
 
 export const INITIAL_RATING = 1000;
@@ -247,6 +407,16 @@ export interface RoomSnapshot {
   // Relevos
   relay?: RelaySnapshot;
   relayResults?: RelayResult[];
+
+  // Juegos nuevos
+  conquest?: ConquestSnapshot;
+  anagram?: AnagramSnapshot;
+  potato?: PotatoSnapshot;
+  defense?: DefenseSnapshot;
+  bossFight?: BossSnapshot;
+  scoreResults?: ScoreResult[];
+  /** Título de los resultados (p. ej. "Oleada 7"), si el modo lo da. */
+  resultTitle?: string;
 }
 
 // ---------- Cliente -> Servidor ----------
@@ -281,6 +451,11 @@ export type ServerMessage =
   | { t: 'battle'; state: BattleSnapshot }
   | { t: 'knockout'; state: KnockoutSnapshot }
   | { t: 'relay'; state: RelaySnapshot }
+  | { t: 'conquest'; state: ConquestSnapshot }
+  | { t: 'anagram'; state: AnagramSnapshot }
+  | { t: 'potato'; state: PotatoSnapshot }
+  | { t: 'defense'; state: DefenseSnapshot }
+  | { t: 'boss'; state: BossSnapshot }
   /** Un jugador ha atacado a otro. `canceled` = palabras que anuló de su propia cola. */
   | { t: 'attack'; from: string; to: string | null; count: number; canceled: number }
   | { t: 'error'; code: ErrorCode; msg: string };

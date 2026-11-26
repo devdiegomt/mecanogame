@@ -3,6 +3,7 @@ import {
   COUNTDOWN_MS,
   GAME_MODES,
   MAX_PLAYERS,
+  COOP_MODES,
   type QueueId,
   ROOM_CODE_LENGTH,
   type GameMode,
@@ -12,7 +13,12 @@ import {
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
+import { AnagramGame } from './anagram-game.ts';
 import { BattleGame } from './battle-game.ts';
+import { BossGame } from './boss-game.ts';
+import { ConquestGame } from './conquest-game.ts';
+import { DefenseGame } from './defense-game.ts';
+import { PotatoGame } from './potato-game.ts';
 import { KnockoutGame } from './knockout-game.ts';
 import { RelayGame } from './relay-game.ts';
 import type { Game, GameHost, GameResults } from './game.ts';
@@ -77,6 +83,8 @@ export class Room {
   private autoStartAt: number | null = null;
   private lobbyAt: number | null = null;
   private ratings: Record<string, RatingChange> | null = null;
+  /** Uno contra todos: cuántas veces ha sido jefe cada jugador (para rotar). */
+  private bossCounts = new Map<string, number>();
   private readonly host: GameHost;
   private readonly now: () => number;
   private readonly store: Store | null;
@@ -320,6 +328,21 @@ export class Room {
       case 'relay':
         this.game = new RelayGame(this.host, participants, nextText());
         break;
+      case 'conquest':
+        this.game = new ConquestGame(this.host, participants);
+        break;
+      case 'anagram':
+        this.game = new AnagramGame(this.host, participants);
+        break;
+      case 'potato':
+        this.game = new PotatoGame(this.host, participants);
+        break;
+      case 'defense':
+        this.game = new DefenseGame(this.host, participants);
+        break;
+      case 'boss':
+        this.game = new BossGame(this.host, participants, this.chooseBoss(participants.map((p) => p.id)));
+        break;
       default:
         this.game = new RaceGame(this.host, participants, nextText(), this.mode);
     }
@@ -369,10 +392,48 @@ export class Room {
   }
 
   /** Actualiza el ranking si la partida es clasificatoria (2+ perfiles distintos). */
+  /** Uno contra todos: es jefe quien menos veces lo ha sido; a igualdad, el de más puntos. */
+  private chooseBoss(ids: string[]): string | null {
+    if (ids.length < 2) return null;
+    const rating = (id: string) => {
+      const profile = this.players.get(id)?.profileId;
+      return profile && this.store ? this.store.stats(profile, 'boss').rating : 0;
+    };
+    const sorted = [...ids].sort(
+      (a, b) =>
+        (this.bossCounts.get(a) ?? 0) - (this.bossCounts.get(b) ?? 0) || rating(b) - rating(a) || Math.random() - 0.5,
+    );
+    const boss = sorted[0]!;
+    this.bossCounts.set(boss, (this.bossCounts.get(boss) ?? 0) + 1);
+    return boss;
+  }
+
   private applyRatings(results: GameResults): Record<string, RatingChange> | null {
     if (!this.store) return null;
+    // Cooperativo: no hay rivales; se guarda el récord (la oleada alcanzada)
+    if (COOP_MODES.includes(this.mode)) {
+      const wave = this.game instanceof DefenseGame ? this.game.reachedWave : 0;
+      const profiles = new Set<string>();
+      for (const r of results.scoreResults ?? []) {
+        const profileId = this.players.get(r.id)?.profileId;
+        if (profileId && !profiles.has(profileId)) {
+          profiles.add(profileId);
+          try {
+            this.store.recordBest(this.mode, profileId, wave, r.wpm);
+          } catch (err) {
+            console.error('No se pudo guardar el récord', err);
+          }
+        }
+      }
+      return null;
+    }
     const ordered: { id: string; wpm: number; rank?: number }[] =
-      results.results ?? results.battleResults ?? results.knockoutResults ?? results.relayResults ?? [];
+      results.results ??
+      results.battleResults ??
+      results.knockoutResults ??
+      results.relayResults ??
+      results.scoreResults ??
+      [];
     const standings: (Standing & { playerId: string })[] = [];
     ordered.forEach((r, i) => {
       const profileId = this.players.get(r.id)?.profileId;
@@ -444,6 +505,11 @@ export class Room {
       delete snap.battle;
       delete snap.knockout;
       delete snap.relay;
+      delete snap.conquest;
+      delete snap.anagram;
+      delete snap.potato;
+      delete snap.defense;
+      delete snap.bossFight;
       Object.assign(snap, this.results);
       if (this.ratings) snap.ratings = this.ratings;
       if (this.lobbyAt !== null) snap.backToLobbyMs = Math.max(0, this.lobbyAt - this.now());

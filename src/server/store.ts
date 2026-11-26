@@ -150,6 +150,22 @@ export class Store {
     return changes;
   }
 
+  /**
+   * Récord en un modo cooperativo: en `rating` se guarda la mejor marca
+   * (p. ej. la oleada alcanzada) y no puntos Elo.
+   */
+  recordBest(mode: GameMode, profileId: string, value: number, wpm: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO ratings (profile_id, mode, rating, games, wins, best_wpm) VALUES (?, ?, ?, 1, 0, ?)
+         ON CONFLICT (profile_id, mode) DO UPDATE SET
+           rating = MAX(rating, excluded.rating),
+           games = games + 1,
+           best_wpm = MAX(best_wpm, excluded.best_wpm)`,
+      )
+      .run(profileId, mode, value, Math.round(wpm));
+  }
+
   leaderboard(mode: GameMode, limit = 50): LeaderboardEntry[] {
     return this.db
       .prepare(

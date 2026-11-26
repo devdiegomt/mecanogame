@@ -5,6 +5,7 @@ import type {
   RaceResult,
   RelayResult,
   RoomSnapshot,
+  ScoreResult,
   ServerMessage,
 } from '../shared/protocol.ts';
 
@@ -23,6 +24,8 @@ export interface GameResults {
   battleResults?: BattleResult[];
   knockoutResults?: KnockoutResult[];
   relayResults?: RelayResult[];
+  scoreResults?: ScoreResult[];
+  resultTitle?: string;
 }
 
 export interface KeyMeta {

@@ -1,4 +1,4 @@
-import { GAME_MODES, type GameMode, type LeaderboardEntry } from '../shared/protocol.ts';
+import { COOP_MODES, GAME_MODES, type GameMode, type LeaderboardEntry } from '../shared/protocol.ts';
 import type { AppContext, View } from './main.ts';
 import { $, MODE_INFO, esc, html, storage } from './ui.ts';
 
@@ -39,13 +39,14 @@ export function rankingView(ctx: AppContext): View {
     try {
       const res = await fetch(`/api/leaderboard?mode=${mode}`);
       const { entries } = (await res.json()) as { entries: LeaderboardEntry[] };
+      const coop = COOP_MODES.includes(mode);
       if (entries.length === 0) {
         body.innerHTML = '<p class="muted center-text">Todavía no hay nadie. ¡Juega una partida online y estrena el ranking!</p>';
         return;
       }
       body.innerHTML = `
         <table class="board">
-          <thead><tr><th>#</th><th>Jugador</th><th>Puntos</th><th>Partidas</th><th>Victorias</th><th>Mejor PPM</th></tr></thead>
+          <thead><tr><th>#</th><th>Jugador</th><th>${coop ? 'Mejor oleada' : 'Puntos'}</th><th>Partidas</th><th>${coop ? '' : 'Victorias'}</th><th>Mejor PPM</th></tr></thead>
           <tbody>
             ${entries
               .map(
@@ -54,7 +55,7 @@ export function rankingView(ctx: AppContext): View {
                   <td class="name">${esc(e.name)}${e.id === myId ? ' <small>(tú)</small>' : ''}</td>
                   <td class="num"><b>${e.rating}</b></td>
                   <td class="num">${e.games}</td>
-                  <td class="num">${e.wins}</td>
+                  <td class="num">${coop ? '' : e.wins}</td>
                   <td class="num">${e.bestWpm}</td>
                 </tr>`,
               )

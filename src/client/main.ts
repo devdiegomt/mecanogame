@@ -9,11 +9,16 @@ import {
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
+import { AnagramView } from './anagram.ts';
 import { BattleView } from './battle.ts';
+import { BossView } from './boss.ts';
+import { ConquestView } from './conquest.ts';
+import { DefenseView } from './defense.ts';
 import { homeView } from './home.ts';
 import { KnockoutView } from './knockout.ts';
 import { lobbyView } from './lobby.ts';
 import { Net } from './net.ts';
+import { PotatoView } from './potato.ts';
 import { RaceView } from './race.ts';
 import { rankingView } from './ranking.ts';
 import { RelayView } from './relay.ts';
@@ -120,6 +125,21 @@ function onMessage(msg: ServerMessage): void {
       return;
     case 'relay':
       if (state.view instanceof RelayView) state.view.setState(msg.state);
+      return;
+    case 'conquest':
+      if (state.view instanceof ConquestView) state.view.setState(msg.state);
+      return;
+    case 'anagram':
+      if (state.view instanceof AnagramView) state.view.setState(msg.state);
+      return;
+    case 'potato':
+      if (state.view instanceof PotatoView) state.view.setState(msg.state);
+      return;
+    case 'defense':
+      if (state.view instanceof DefenseView) state.view.setState(msg.state);
+      return;
+    case 'boss':
+      if (state.view instanceof BossView) state.view.setState(msg.state);
       return;
     case 'error':
       net.close();
@@ -237,6 +257,16 @@ function createView(key: string, room: RoomSnapshot | null): View {
       return new KnockoutView(room!, state.you!, (k, r) => net.send({ t: 'keys', k, r }), leave);
     case 'relay':
       return new RelayView(room!, state.you!, (k, r) => net.send({ t: 'keys', k, r }), leave);
+    case 'conquest':
+      return new ConquestView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'anagram':
+      return new AnagramView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'potato':
+      return new PotatoView(room!, state.you!, (k, r) => net.send({ t: 'keys', k, r }), leave);
+    case 'defense':
+      return new DefenseView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
+    case 'boss':
+      return new BossView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
     case 'results':
       return new ResultsView(room!, state.you!, ctx);
     case 'ranking':

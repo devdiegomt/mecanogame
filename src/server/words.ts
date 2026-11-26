@@ -1,7 +1,8 @@
+import { prefixFree } from '../shared/wordpick.ts';
 import { TEXTS } from './texts.ts';
 
 /** Vocabulario del modo Batalla, sacado de los propios textos de las carreras. */
-const ALL_WORDS = [
+export const ALL_WORDS = [
   ...new Set(
     TEXTS.flatMap(({ text }) =>
       text
@@ -60,4 +61,70 @@ export function pickSentence(used: Set<string>): string {
   const fresh = SENTENCES.filter((s) => !used.has(s));
   const pool = fresh.length > 0 ? fresh : SENTENCES;
   return pick(pool);
+}
+
+/**
+ * Palabra nueva para un tablero o campo (Conquista, Defensa): que no esté ya
+ * y que no sea prefijo de otra (ni otra suya), para que no se coja sin querer.
+ */
+export function pickFreshWord(current: readonly string[], minLen = 4, maxLen = 8): string {
+  const pool = ALL_WORDS.filter((w) => w.length >= minLen && w.length <= maxLen);
+  for (let i = 0; i < 200; i++) {
+    const w = pick(pool);
+    if (prefixFree(current, w)) return w;
+  }
+  return pool.find((w) => prefixFree(current, w)) ?? pick(pool);
+}
+
+/** Palabras con las mismas letras (para aceptar cualquier solución válida del anagrama). */
+const BY_LETTERS = new Map<string, string[]>();
+for (const w of ALL_WORDS) {
+  const key = [...w].sort().join('');
+  BY_LETTERS.set(key, [...(BY_LETTERS.get(key) ?? []), w]);
+}
+
+export function anagramSolutions(word: string): string[] {
+  return BY_LETTERS.get([...word].sort().join('')) ?? [word];
+}
+
+/** Desordena las letras hasta que no se parezca a ninguna solución. */
+export function scramble(word: string): string {
+  const sols = anagramSolutions(word);
+  const letters = [...word];
+  for (let i = 0; i < 30; i++) {
+    for (let j = letters.length - 1; j > 0; j--) {
+      const k = Math.floor(Math.random() * (j + 1));
+      [letters[j], letters[k]] = [letters[k]!, letters[j]!];
+    }
+    const s = letters.join('');
+    if (!sols.includes(s)) return s.toUpperCase();
+  }
+  return letters.reverse().join('').toUpperCase();
+}
+
+export function pickAnagramWord(used: Set<string>): string {
+  const pool = ALL_WORDS.filter((w) => w.length >= 5 && w.length <= 8 && !used.has(w) && new Set(w).size > 2);
+  return pick(pool.length ? pool : ALL_WORDS.filter((w) => w.length >= 5));
+}
+
+/** Frases cortas (3-4 palabras) para la Patata caliente. */
+export const SHORT_PHRASES = [
+  ...new Set(
+    TEXTS.flatMap(({ text }) => {
+      const words = text.split(' ');
+      const out: string[] = [];
+      for (let i = 0; i + 3 <= words.length; i += 3) {
+        const phrase = words
+          .slice(i, i + 3 + (i % 2))
+          .join(' ')
+          .replace(/^[¿¡,;:.]+|[,;:.¿¡]+$/g, '');
+        if (phrase.length >= 12 && phrase.length <= 32) out.push(phrase);
+      }
+      return out;
+    }),
+  ),
+];
+
+export function pickShortPhrase(): string {
+  return pick(SHORT_PHRASES);
 }

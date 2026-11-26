@@ -8,6 +8,7 @@ import {
   type RatingChange,
   type RelayResult,
   type RoomSnapshot,
+  type ScoreResult,
 } from '../shared/protocol.ts';
 import type { AppContext } from './main.ts';
 import { TEAM_COLORS } from './relay.ts';
@@ -60,6 +61,13 @@ export class ResultsView {
       series = rows.map((r) => ({ color: r.color, samples: r.samples }));
       if (series.some((x) => x.samples.length > 1)) chartSvg = chart(series, { xLabel: (n) => `ronda ${n}`, from1: true });
       caption = 'PPM en cada ronda superada';
+    } else if (room.scoreResults) {
+      // Juegos nuevos: resultados genéricos con puntuación
+      const rows = room.scoreResults;
+      const mine = rows.find((r) => r.id === you);
+      if (room.resultTitle) title = room.resultTitle;
+      else if (mine?.place === 1 && rows.length > 1) title = '¡Has ganado!';
+      body = rows.map((r, i) => scoreRow(r, i, r.id === you, ratings[r.id])).join('');
     } else if (mode === 'relay') {
       const rows = room.relayResults ?? [];
       const mine = rows.find((r) => r.id === you);
@@ -190,6 +198,18 @@ function battleRow(r: BattleResult, i: number, isMe: boolean, rating?: RatingCha
       <span class="metric" title="Palabras basura enviadas a rivales"><b>${r.attacks}</b> ⚔️</span>
       <span class="metric" title="Mejor combo"><b>×${r.maxCombo}</b> combo</span>
       <span class="metric time">${formatTime(r.survivedMs)}</span>
+      ${ratingCell(rating)}
+    </li>`;
+}
+
+function scoreRow(r: ScoreResult, i: number, isMe: boolean, rating?: RatingChange): string {
+  return `
+    <li class="podium-row ${isMe ? 'me' : ''}" style="--c:${colorOf(r.color)}; --i:${i}">
+      <span class="place">${placeLabel(r.place)}</span>
+      <span class="who"><i class="dot"></i>${esc(r.name)}${isMe ? ' <small>(tú)</small>' : ''}${r.extra ? ` <small class="extra">${esc(r.extra)}</small>` : ''}</span>
+      <span class="metric"><b>${r.score}</b> ${esc(r.scoreLabel)}</span>
+      <span class="metric"><b>${r.wpm}</b> ppm</span>
+      <span class="metric"><b>${formatPct(r.acc)}</b> precisión</span>
       ${ratingCell(rating)}
     </li>`;
 }

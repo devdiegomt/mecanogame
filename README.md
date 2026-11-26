@@ -15,6 +15,11 @@ Batalla) y un ranking con puntuación Elo para cada uno.
 | 🎯 **Muerte súbita** | Una carrera en la que un solo error te elimina. Gana quien termine; si caen todos, quien llegó más lejos. |
 | 🤝 **Relevos** | Dos equipos al azar y equilibrados. El texto se divide en tramos y cada equipo se turna para escribirlos: sólo escribe quien tiene el turno y el resto lo ve en directo. Gana el primer equipo en terminar. En el ranking, los compañeros empatan entre sí. |
 | 👻 **A ciegas** | Una carrera en la que el tramo (3 palabras) que estás escribiendo se oculta en cuanto lo empiezas: hay que leerlo antes y escribirlo de memoria. Los siguientes sí se ven. |
+| 🏴 **Conquista** | Tablero de 16 palabras: quien escribe primero una se queda la casilla y aparece otra (que se puede robar). En 60 s gana quien más puntos tenga: casillas + su grupo de casillas vecinas más grande. |
+| 🔀 **Anagramas** | Aparece una palabra desordenada; el primero que la escribe bien gana el punto. Pistas si nadie acierta. Gana quien llegue a 7 (solo: 10 rondas). |
+| 💣 **Patata caliente** | La bomba pasa por turnos: quien la tiene escribe una frase corta para pasarla. La mecha es secreta; si te explota, pierdes una de tus 3 vidas. Gana el último con vidas. |
+| 🛡️ **Defensa** | Cooperativo: las palabras avanzan hacia la base y cualquiera puede destruirlas. Oleadas cada vez más duras y 10 vidas compartidas. Su ranking guarda la mejor oleada. |
+| 👑 **Uno contra todos** | Un jugador es el jefe (mucha vida) y el resto, el equipo. Cada palabra del equipo daña al jefe; cada palabra del jefe daña a un miembro por turnos. Las palabras con errores hacen la mitad de daño. El jefe rota; solo, contra un jefe automático. |
 
 ## Online y ranking
 
@@ -22,7 +27,7 @@ Batalla) y un ranking con puntuación Elo para cada uno.
   partida). El servidor te mete en la sala pública con más gente esperando de esa cola (o crea una). Sin botón de "listo": con 2 jugadores empieza a los 15 s, con 4 o más a los 5 s, y con 8 al instante.
   Tras los resultados, la sala vuelve sola al lobby para la siguiente partida.
 - **Salas privadas**: código de 4 letras y enlace de invitación; el modo se elige en el lobby.
-- **Ranking Elo** por modo (seis clasificaciones): todos empiezan con 1000. Cuenta cualquier partida con 2 o más jugadores
+- **Ranking Elo** por modo (una clasificación por modo; en Defensa, la mejor oleada): todos empiezan con 1000. Cuenta cualquier partida con 2 o más jugadores
   (pública o privada). Si el mismo perfil está dos veces en una partida, no puntúa.
 - **Perfiles anónimos**: sin registro. El navegador guarda un id y una clave secreta; el servidor sólo
   guarda el hash de la clave. Borrar los datos del navegador es empezar de cero.
