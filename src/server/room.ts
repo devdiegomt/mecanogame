@@ -7,12 +7,14 @@ import {
   type GameMode,
   type PlayerInfo,
   type Phase,
+  type RatingChange,
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { BattleGame } from './battle-game.ts';
 import type { Game, GameHost, GameResults } from './game.ts';
 import { RaceGame } from './race-game.ts';
+import type { Standing, Store } from './store.ts';
 import { TEXTS, pickText } from './texts.ts';
 
 /** Algo a lo que se le pueden mandar mensajes (un WebSocket, o un doble en los tests). */
@@ -23,6 +25,12 @@ export interface Connection {
 const TICK_MS = 100;
 /** Tiempo que se guarda el sitio a un jugador desconectado. */
 export const RECONNECT_GRACE_MS = 45_000;
+/** En salas públicas no se espera tanto a quien se desconecta. */
+export const PUBLIC_GRACE_MS = 15_000;
+/** Sala pública: espera para empezar con 2-3 jugadores, con 4 o más, y tras los resultados. */
+export const PUBLIC_WAIT_MS = 15_000;
+export const PUBLIC_WAIT_CROWD_MS = 5_000;
+export const PUBLIC_RESULTS_MS = 12_000;
 /** Ráfaga máxima de teclas aceptadas y teclas por segundo sostenidas (~300 PPM). */
 const KEY_BURST = 40;
 const KEYS_PER_SECOND = 25;
@@ -35,8 +43,18 @@ interface Player {
   conn: Connection | null;
   disconnectedAt: number | null;
   inGame: boolean;
+  /** Perfil del ranking (null = sin perfil, no puntúa). */
+  profileId: string | null;
   tokens: number;
   tokensAt: number;
+}
+
+export interface RoomOptions {
+  /** Sala de emparejamiento: modo fijo, sin "listo", empieza sola. */
+  public?: boolean;
+  mode?: GameMode;
+  store?: Store | null;
+  now?: () => number;
 }
 
 export class Room {
@@ -50,13 +68,21 @@ export class Room {
   private countdownEndsAt = 0;
   private countdownTimer: NodeJS.Timeout | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
+  private autoTimer: NodeJS.Timeout | null = null;
+  private autoStartAt: number | null = null;
+  private lobbyAt: number | null = null;
+  private ratings: Record<string, RatingChange> | null = null;
   private readonly host: GameHost;
+  private readonly now: () => number;
+  private readonly store: Store | null;
+  readonly isPublic: boolean;
 
-  constructor(
-    code: string,
-    private readonly now: () => number = Date.now,
-  ) {
+  constructor(code: string, opts: RoomOptions = {}) {
     this.code = code;
+    this.now = opts.now ?? Date.now;
+    this.store = opts.store ?? null;
+    this.isPublic = opts.public ?? false;
+    if (opts.mode) this.mode = opts.mode;
     this.host = {
       now: () => this.now(),
       send: (id, msg) => this.players.get(id)?.conn?.send(msg),
@@ -74,12 +100,25 @@ export class Room {
     return this.players.size >= MAX_PLAYERS;
   }
 
+  get gameMode(): GameMode {
+    return this.mode;
+  }
+
+  /** ¿Puede entrar gente nueva por emparejamiento? */
+  get joinable(): boolean {
+    return this.isPublic && !this.isFull && (this.phase === 'lobby' || this.phase === 'results');
+  }
+
+  get connectedCount(): number {
+    return this.connectedPlayers().length;
+  }
+
   has(playerId: string): boolean {
     return this.players.has(playerId);
   }
 
   /** Añade un jugador nuevo. Devuelve su id. */
-  addPlayer(name: string, conn: Connection): string {
+  addPlayer(name: string, conn: Connection, profileId: string | null = null): string {
     const usedColors = new Set([...this.players.values()].map((p) => p.color));
     let color = 0;
     while (usedColors.has(color)) color++;
@@ -93,10 +132,12 @@ export class Room {
       conn,
       disconnectedAt: null,
       inGame: false,
+      profileId,
       tokens: KEY_BURST,
       tokensAt: this.now(),
     });
     conn.send({ t: 'joined', you: id, code: this.code });
+    this.updateAutoStart();
     this.broadcastSnapshot();
     return id;
   }
@@ -108,6 +149,7 @@ export class Room {
     p.conn = conn;
     p.disconnectedAt = null;
     conn.send({ t: 'joined', you: p.id, code: this.code });
+    this.updateAutoStart();
     this.broadcastSnapshot();
     if (p.inGame && this.game && (this.phase === 'playing' || this.phase === 'countdown')) {
       this.game.reconnected(playerId);
@@ -120,6 +162,7 @@ export class Room {
     if (!p || p.conn !== conn) return;
     p.conn = null;
     p.disconnectedAt = this.now();
+    this.updateAutoStart();
     this.broadcastSnapshot();
     this.checkStart();
     this.checkGameEnd();
@@ -127,6 +170,7 @@ export class Room {
 
   removePlayer(playerId: string): void {
     if (!this.players.delete(playerId)) return;
+    this.updateAutoStart();
     this.broadcastSnapshot();
     this.checkStart();
     this.checkGameEnd();
@@ -135,8 +179,9 @@ export class Room {
   /** Elimina a los desconectados que superan el tiempo de gracia. */
   sweep(): void {
     const t = this.now();
+    const grace = this.isPublic ? PUBLIC_GRACE_MS : RECONNECT_GRACE_MS;
     for (const p of [...this.players.values()]) {
-      if (p.disconnectedAt !== null && t - p.disconnectedAt > RECONNECT_GRACE_MS) {
+      if (p.disconnectedAt !== null && t - p.disconnectedAt > grace) {
         this.removePlayer(p.id);
       }
     }
@@ -144,14 +189,15 @@ export class Room {
 
   setReady(playerId: string, ready: boolean): void {
     const p = this.players.get(playerId);
-    if (!p || !this.inLobby) return;
+    if (!p || !this.inLobby || this.isPublic) return;
     p.ready = ready;
     this.broadcastSnapshot();
     this.checkStart();
   }
 
   setMode(playerId: string, mode: GameMode): void {
-    if (!this.players.has(playerId) || !this.inLobby || !GAME_MODES.includes(mode) || mode === this.mode) return;
+    if (this.isPublic || !this.players.has(playerId) || !this.inLobby) return;
+    if (!GAME_MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
     // Cambiar de modo anula los "listo": que todos lo vean antes de empezar
     for (const p of this.players.values()) p.ready = false;
@@ -191,15 +237,51 @@ export class Room {
   }
 
   private checkStart(): void {
-    if (!this.inLobby) return;
+    if (!this.inLobby || this.isPublic) return;
     const connected = this.connectedPlayers();
     if (connected.length === 0 || !connected.every((p) => p.ready)) return;
     this.startCountdown();
   }
 
+  /**
+   * Salas públicas: con 2 o más jugadores conectados empieza una cuenta atrás
+   * (más corta si hay mucha gente, inmediata si la sala está llena).
+   */
+  private updateAutoStart(): void {
+    if (!this.isPublic || this.phase !== 'lobby') return this.clearAutoStart();
+    const n = this.connectedPlayers().length;
+    if (n < 2) return this.clearAutoStart();
+
+    const t = this.now();
+    let target = this.autoStartAt ?? t + PUBLIC_WAIT_MS;
+    if (n >= 4) target = Math.min(target, t + PUBLIC_WAIT_CROWD_MS);
+    if (n >= MAX_PLAYERS) target = t;
+    if (target === this.autoStartAt) return;
+
+    this.clearAutoStart();
+    this.autoStartAt = target;
+    this.autoTimer = setTimeout(() => {
+      this.autoTimer = null;
+      this.autoStartAt = null;
+      if (this.phase !== 'lobby') return;
+      const connected = this.connectedPlayers();
+      if (connected.length < 2) return;
+      for (const p of connected) p.ready = true;
+      this.startCountdown();
+    }, target - t);
+  }
+
+  private clearAutoStart(): void {
+    if (this.autoTimer) clearTimeout(this.autoTimer);
+    this.autoTimer = null;
+    this.autoStartAt = null;
+  }
+
   private startCountdown(): void {
+    this.clearAutoStart();
     this.phase = 'countdown';
     this.results = null;
+    this.ratings = null;
 
     const participants: { id: string; name: string; color: number }[] = [];
     for (const p of this.players.values()) {
@@ -253,7 +335,38 @@ export class Room {
     this.tickTimer = null;
     this.phase = 'results';
     this.results = this.game!.results();
+    this.ratings = this.applyRatings(this.results);
+    if (this.isPublic) {
+      this.lobbyAt = this.now() + PUBLIC_RESULTS_MS;
+      this.countdownTimer = setTimeout(() => this.backToLobby(), PUBLIC_RESULTS_MS);
+    }
     this.broadcastSnapshot();
+  }
+
+  /** Actualiza el ranking si la partida es clasificatoria (2+ perfiles distintos). */
+  private applyRatings(results: GameResults): Record<string, RatingChange> | null {
+    if (!this.store) return null;
+    const ordered: { id: string; wpm: number }[] = results.results ?? results.battleResults ?? [];
+    const standings: (Standing & { playerId: string })[] = [];
+    for (const r of ordered) {
+      const profileId = this.players.get(r.id)?.profileId;
+      if (profileId) standings.push({ playerId: r.id, profileId, wpm: r.wpm });
+    }
+    // Varias pestañas con el mismo perfil: no puntúa (evita sumar puntos contra uno mismo)
+    if (standings.length < 2 || new Set(standings.map((s) => s.profileId)).size !== standings.length) return null;
+
+    try {
+      const changes = this.store.recordMatch(this.mode, standings);
+      const byPlayer: Record<string, RatingChange> = {};
+      for (const s of standings) {
+        const c = changes.get(s.profileId);
+        if (c) byPlayer[s.playerId] = c;
+      }
+      return byPlayer;
+    } catch (err) {
+      console.error('No se pudo guardar la partida en el ranking', err);
+      return null;
+    }
   }
 
   private backToLobby(): void {
@@ -261,7 +374,14 @@ export class Room {
     this.countdownTimer = this.tickTimer = null;
     this.phase = 'lobby';
     this.game = null;
-    for (const p of this.players.values()) p.inGame = false;
+    this.results = null;
+    this.ratings = null;
+    this.lobbyAt = null;
+    for (const p of this.players.values()) {
+      p.inGame = false;
+      p.ready = false;
+    }
+    this.updateAutoStart();
     this.broadcastSnapshot();
   }
 
@@ -269,6 +389,7 @@ export class Room {
   dispose(): void {
     if (this.countdownTimer) clearTimeout(this.countdownTimer);
     if (this.tickTimer) clearInterval(this.tickTimer);
+    this.clearAutoStart();
   }
 
   // ---------------- Estado y envío ----------------
@@ -282,7 +403,8 @@ export class Room {
       connected: p.conn !== null,
       inGame: p.inGame,
     }));
-    const snap: RoomSnapshot = { code: this.code, phase: this.phase, mode: this.mode, players };
+    const snap: RoomSnapshot = { code: this.code, phase: this.phase, mode: this.mode, public: this.isPublic, players };
+    if (this.autoStartAt !== null) snap.autoStartMs = Math.max(0, this.autoStartAt - this.now());
     if (this.game && this.phase !== 'lobby') Object.assign(snap, this.game.snapshot(this.phase === 'playing'));
     if (this.phase === 'countdown') snap.countdownMs = Math.max(0, this.countdownEndsAt - this.now());
     if (this.phase === 'results' && this.results) {
@@ -290,6 +412,8 @@ export class Room {
       delete snap.progress;
       delete snap.battle;
       Object.assign(snap, this.results);
+      if (this.ratings) snap.ratings = this.ratings;
+      if (this.lobbyAt !== null) snap.backToLobbyMs = Math.max(0, this.lobbyAt - this.now());
     }
     return snap;
   }
@@ -322,14 +446,33 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export class RoomManager {
   private rooms = new Map<string, Room>();
 
-  create(): Room {
+  constructor(private readonly store: Store | null = null) {}
+
+  create(opts: { public?: boolean; mode?: GameMode } = {}): Room {
     let code: string;
     do {
       code = Array.from({ length: ROOM_CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     } while (this.rooms.has(code));
-    const room = new Room(code);
+    const room = new Room(code, { ...opts, store: this.store });
     this.rooms.set(code, room);
     return room;
+  }
+
+  /** Emparejamiento: la sala pública abierta con más gente de ese modo, o una nueva. */
+  findPublic(mode: GameMode): Room {
+    let best: Room | null = null;
+    for (const room of this.rooms.values()) {
+      if (!room.joinable || room.gameMode !== mode || room.connectedCount === 0) continue;
+      if (!best || room.connectedCount > best.connectedCount) best = room;
+    }
+    return best ?? this.create({ public: true, mode });
+  }
+
+  /** Jugadores conectados en salas públicas esperando, por modo (para mostrarlo en el inicio). */
+  waiting(): Record<GameMode, number> {
+    const out: Record<GameMode, number> = { race: 0, battle: 0 };
+    for (const room of this.rooms.values()) if (room.joinable) out[room.gameMode] += room.connectedCount;
+    return out;
   }
 
   get(code: string): Room | undefined {

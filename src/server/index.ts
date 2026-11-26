@@ -5,17 +5,24 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  GAME_MODES,
   normalizeRoomCode,
   sanitizeName,
   type ClientMessage,
+  type GameMode,
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { RoomManager, type Connection, type Room } from './room.ts';
+import { Store } from './store.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const here = fileURLToPath(new URL('.', import.meta.url));
 // En producción el servidor está en dist/server y el cliente en dist/client
 const STATIC_DIR = resolve(process.env.STATIC_DIR ?? join(here, '../client'));
+// Base de datos del ranking (en Fly.io, un volumen montado en /data)
+const DATA_DIR = resolve(process.env.DATA_DIR ?? join(here, '../../data'));
+const store = new Store(join(DATA_DIR, 'mecanogame.db'));
+console.log(`Base de datos en ${DATA_DIR}`);
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -28,10 +35,41 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
+  res.end(JSON.stringify(body));
+}
+
+/** API de solo lectura: ranking, perfil y gente esperando partida. */
+function serveApi(url: URL, res: ServerResponse): boolean {
+  if (url.pathname === '/api/leaderboard') {
+    const mode = url.searchParams.get('mode') as GameMode;
+    if (!GAME_MODES.includes(mode)) return sendJson(res, 400, { error: 'modo no válido' }), true;
+    sendJson(res, 200, { mode, entries: store.leaderboard(mode) });
+    return true;
+  }
+  const m = url.pathname.match(/^\/api\/profile\/([\w-]{1,32})$/);
+  if (m) {
+    const summary = store.profileSummary(m[1]!);
+    if (!summary) return sendJson(res, 404, { error: 'perfil no encontrado' }), true;
+    sendJson(res, 200, summary);
+    return true;
+  }
+  if (url.pathname === '/api/lobby') {
+    sendJson(res, 200, { waiting: rooms.waiting() });
+    return true;
+  }
+  return false;
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) {
+    if (!serveApi(url, res)) sendJson(res, 404, { error: 'no encontrado' });
     return;
   }
 
@@ -68,7 +106,7 @@ const server = createServer((req, res) => {
   });
 });
 
-const rooms = new RoomManager();
+const rooms = new RoomManager(store);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4 * 1024 });
 
 interface Session {
@@ -107,26 +145,38 @@ wss.on('connection', (ws: WebSocket) => {
         const name = sanitizeName(msg.name);
         if (!name) return conn.send({ t: 'error', code: 'bad_name', msg: 'Escribe un apodo' });
 
-        if (typeof msg.room !== 'string' || msg.room === '') {
-          const room = rooms.create();
-          session.room = room;
-          session.playerId = room.addPlayer(name, conn);
+        // Reconexión a una sala en la que ya estaba
+        const existing = typeof msg.room === 'string' && msg.room ? rooms.get(normalizeRoomCode(msg.room)) : undefined;
+        if (existing && typeof msg.playerId === 'string' && existing.has(msg.playerId)) {
+          session.room = existing;
+          session.playerId = msg.playerId;
+          existing.reconnect(msg.playerId, conn);
           return;
         }
 
-        const room = rooms.get(normalizeRoomCode(msg.room));
-        if (!room) return conn.send({ t: 'error', code: 'room_not_found', msg: 'No existe ninguna sala con ese código' });
+        // Perfil anónimo del ranking
+        let profileId: string | null = null;
+        try {
+          const { creds, created } = store.profile(msg.profile, name);
+          profileId = creds.id;
+          if (created) conn.send({ t: 'profile', profile: creds });
+        } catch (err) {
+          console.error('Error con el perfil', err);
+        }
+
+        let room: Room | undefined;
+        if (msg.quick !== undefined) {
+          if (!GAME_MODES.includes(msg.quick)) return conn.send({ t: 'error', code: 'bad_message', msg: 'Modo no válido' });
+          room = rooms.findPublic(msg.quick);
+        } else if (typeof msg.room !== 'string' || msg.room === '') {
+          room = rooms.create();
+        } else {
+          room = existing;
+          if (!room) return conn.send({ t: 'error', code: 'room_not_found', msg: 'No existe ninguna sala con ese código' });
+          if (room.isFull) return conn.send({ t: 'error', code: 'room_full', msg: 'La sala está llena' });
+        }
         session.room = room;
-        if (typeof msg.playerId === 'string' && room.has(msg.playerId)) {
-          session.playerId = msg.playerId;
-          room.reconnect(msg.playerId, conn);
-          return;
-        }
-        if (room.isFull) {
-          session.room = null;
-          return conn.send({ t: 'error', code: 'room_full', msg: 'La sala está llena' });
-        }
-        session.playerId = room.addPlayer(name, conn);
+        session.playerId = room.addPlayer(name, conn, profileId);
         return;
       }
       case 'ready':
@@ -174,7 +224,10 @@ server.listen(PORT, () => {
 function shutdown(): void {
   console.log('Cerrando servidor…');
   wss.close();
-  server.close(() => process.exit(0));
+  server.close(() => {
+    store.close();
+    process.exit(0);
+  });
   setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on('SIGTERM', shutdown);

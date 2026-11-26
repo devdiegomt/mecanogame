@@ -1,5 +1,6 @@
 import { STACK_CAPACITY } from '../shared/battle.ts';
-import type { BattleResult, GameMode, RaceResult, RoomSnapshot } from '../shared/protocol.ts';
+import type { BattleResult, GameMode, RaceResult, RatingChange, RoomSnapshot } from '../shared/protocol.ts';
+import type { AppContext } from './main.ts';
 import { $, MODE_INFO, colorOf, esc, formatPct, formatTime, html } from './ui.ts';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -12,13 +13,13 @@ interface Series {
 /** Pantalla de resultados (Carrera o Batalla) con podio y gráfica. */
 export class ResultsView {
   readonly el: HTMLElement;
+  private lobbyAt: number | null = null;
+  private timer = 0;
 
   constructor(
     room: RoomSnapshot,
     private readonly you: string,
-    onReady: (ready: boolean) => void,
-    onMode: (mode: GameMode) => void,
-    onLeave: () => void,
+    ctx: AppContext,
   ) {
     const battle = room.mode === 'battle';
     const rows = battle ? (room.battleResults ?? []) : (room.results ?? []);
@@ -30,9 +31,13 @@ export class ResultsView {
     if (battle && solo && mine) title = `Has aguantado ${formatTime((mine as BattleResult).survivedMs)}`;
     else if (mine?.place === 1 && !solo) title = '¡Has ganado!';
 
+    const ratings = room.ratings ?? {};
     const body = battle
-      ? (rows as BattleResult[]).map((r, i) => battleRow(r, i, r.id === you)).join('')
-      : (rows as RaceResult[]).map((r, i) => raceRow(r, i, r.id === you, room.text?.text.length ?? 1)).join('');
+      ? (rows as BattleResult[]).map((r, i) => battleRow(r, i, r.id === you, ratings[r.id])).join('')
+      : (rows as RaceResult[])
+          .map((r, i) => raceRow(r, i, r.id === you, room.text?.text.length ?? 1, ratings[r.id]))
+          .join('');
+    const myRating = ratings[you];
 
     const series: Series[] = rows.map((r) => ({ color: r.color, samples: r.samples }));
     const chartSvg = series.some((s) => s.samples.length > 1)
@@ -50,25 +55,56 @@ export class ResultsView {
           <h2>${title}</h2>
           <span class="room-tag">${MODE_INFO[room.mode].icon} ${MODE_INFO[room.mode].name} · Sala <b>${esc(room.code)}</b></span>
         </header>
-        <ol class="podium ${battle ? 'battle' : ''}">${body}</ol>
+        ${myRating ? ratingBanner(myRating) : ''}
+        <ol class="podium ${battle ? 'battle' : ''} ${Object.keys(ratings).length ? 'rated' : ''}">${body}</ol>
         ${chartSvg ? `<figure class="chart">${chartSvg}<figcaption>${caption}</figcaption></figure>` : ''}
         ${!battle && room.text?.source ? `<p class="source">Texto: <cite>${esc(room.text.source)}</cite></p>` : ''}
-        <div class="actions">
-          <button class="btn primary big ready-btn"></button>
-          <button class="btn other-mode">Cambiar a ${MODE_INFO[otherMode].icon} ${MODE_INFO[otherMode].name}</button>
-          <button class="btn ghost leave">Salir de la sala</button>
-        </div>
-        <p class="ready-status"></p>
+        ${
+          room.public
+            ? `<div class="actions">
+                 <button class="btn primary big search-again">Buscar otra partida</button>
+                 <button class="btn ghost leave">Salir</button>
+               </div>
+               <p class="ready-status next-in"></p>`
+            : `<div class="actions">
+                 <button class="btn primary big ready-btn"></button>
+                 <button class="btn other-mode">Cambiar a ${MODE_INFO[otherMode].icon} ${MODE_INFO[otherMode].name}</button>
+                 <button class="btn ghost leave">Salir de la sala</button>
+               </div>
+               <p class="ready-status"></p>`
+        }
       </section>`);
 
-    const readyBtn = $<HTMLButtonElement>(this.el, '.ready-btn');
-    readyBtn.addEventListener('click', () => onReady(readyBtn.dataset.ready !== 'true'));
-    $(this.el, '.other-mode').addEventListener('click', () => onMode(otherMode));
-    $(this.el, '.leave').addEventListener('click', onLeave);
+    $(this.el, '.leave').addEventListener('click', ctx.leave);
+    if (room.public) {
+      // Sala pública: se vuelve sola a la sala; o puedes buscar otra
+      $(this.el, '.search-again').addEventListener('click', () => ctx.quick(room.mode));
+      this.timer = window.setInterval(() => this.paintNext(), 250);
+    } else {
+      const readyBtn = $<HTMLButtonElement>(this.el, '.ready-btn');
+      readyBtn.addEventListener('click', () => ctx.setReady(readyBtn.dataset.ready !== 'true'));
+      $(this.el, '.other-mode').addEventListener('click', () => ctx.setMode(otherMode));
+    }
     this.update(room);
   }
 
+  destroy(): void {
+    clearInterval(this.timer);
+  }
+
+  private paintNext(): void {
+    const el = this.el.querySelector('.next-in');
+    if (!el || this.lobbyAt === null) return;
+    const s = Math.max(0, Math.ceil((this.lobbyAt - performance.now()) / 1000));
+    el.textContent = `Siguiente partida con esta sala en ${s} s`;
+  }
+
   update(room: RoomSnapshot): void {
+    if (room.public) {
+      if (room.backToLobbyMs !== undefined) this.lobbyAt = performance.now() + room.backToLobbyMs;
+      this.paintNext();
+      return;
+    }
     const me = room.players.find((p) => p.id === this.you);
     const connected = room.players.filter((p) => p.connected);
     const readyCount = connected.filter((p) => p.ready).length;
@@ -86,7 +122,18 @@ function placeLabel(place: number | null): string {
   return place !== null ? (MEDALS[place - 1] ?? `${place}º`) : '—';
 }
 
-function raceRow(r: RaceResult, i: number, isMe: boolean, textLen: number): string {
+function ratingBanner(c: RatingChange): string {
+  const d = c.after - c.before;
+  return `<p class="rating-banner ${d >= 0 ? 'up' : 'down'}">Ranking: <b>${c.after}</b> puntos (${d >= 0 ? '+' : ''}${d})</p>`;
+}
+
+function ratingCell(c: RatingChange | undefined): string {
+  if (!c) return '';
+  const d = c.after - c.before;
+  return `<span class="metric rating ${d >= 0 ? 'up' : 'down'}" title="Puntos de ranking">${c.after} <small>${d >= 0 ? '+' : ''}${d}</small></span>`;
+}
+
+function raceRow(r: RaceResult, i: number, isMe: boolean, textLen: number, rating?: RatingChange): string {
   const detail = r.timeMs !== null ? formatTime(r.timeMs) : `${formatPct(r.pos / textLen)} del texto`;
   return `
     <li class="podium-row ${isMe ? 'me' : ''}" style="--c:${colorOf(r.color)}; --i:${i}">
@@ -95,10 +142,11 @@ function raceRow(r: RaceResult, i: number, isMe: boolean, textLen: number): stri
       <span class="metric"><b>${r.wpm}</b> ppm</span>
       <span class="metric"><b>${formatPct(r.acc)}</b> precisión</span>
       <span class="metric time">${detail}</span>
+      ${ratingCell(rating)}
     </li>`;
 }
 
-function battleRow(r: BattleResult, i: number, isMe: boolean): string {
+function battleRow(r: BattleResult, i: number, isMe: boolean, rating?: RatingChange): string {
   return `
     <li class="podium-row ${isMe ? 'me' : ''}" style="--c:${colorOf(r.color)}; --i:${i}">
       <span class="place">${placeLabel(r.place)}</span>
@@ -109,6 +157,7 @@ function battleRow(r: BattleResult, i: number, isMe: boolean): string {
       <span class="metric" title="Palabras basura enviadas a rivales"><b>${r.attacks}</b> ⚔️</span>
       <span class="metric" title="Mejor combo"><b>×${r.maxCombo}</b> combo</span>
       <span class="metric time">${formatTime(r.survivedMs)}</span>
+      ${ratingCell(rating)}
     </li>`;
 }
 

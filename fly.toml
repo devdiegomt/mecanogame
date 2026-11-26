@@ -6,6 +6,12 @@ primary_region = "cdg"
 
 [env]
   PORT = "8080"
+  DATA_DIR = "/data"
+
+# Disco permanente para el ranking (lo crea el flujo de GitHub si no existe)
+[mounts]
+  source = "mecano_data"
+  destination = "/data"
 
 [http_service]
   internal_port = 8080

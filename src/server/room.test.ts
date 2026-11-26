@@ -256,3 +256,107 @@ test('batalla en solitario: termina al desbordarse', () => {
   assert.equal(snap.battleResults!.length, 1);
   assert.ok(snap.battleResults![0]!.survivedMs > 20_000);
 });
+
+// ---------------- Salas públicas y ranking ----------------
+
+import { PUBLIC_RESULTS_MS, PUBLIC_WAIT_CROWD_MS, PUBLIC_WAIT_MS, RoomManager } from './room.ts';
+import { Store } from './store.ts';
+
+test('emparejamiento: junta a los jugadores en la misma sala pública', () => {
+  const rooms = new RoomManager();
+  const r1 = rooms.findPublic('race');
+  r1.addPlayer('Ana', new FakeConn());
+  const r2 = rooms.findPublic('race');
+  assert.equal(r1, r2);
+  // Otro modo, otra sala
+  assert.notEqual(rooms.findPublic('battle'), r1);
+});
+
+test('sala pública: empieza sola con 2 jugadores tras la espera', () => {
+  const rooms = new RoomManager();
+  const room = rooms.findPublic('race');
+  const a = new FakeConn();
+  room.addPlayer('Ana', a);
+  assert.equal(a.room.autoStartMs, undefined, 'sola no empieza');
+  room.addPlayer('Beto', new FakeConn());
+  assert.equal(a.room.autoStartMs, PUBLIC_WAIT_MS);
+  mock.timers.tick(PUBLIC_WAIT_MS);
+  assert.equal(a.room.phase, 'countdown');
+  assert.equal(a.room.players.filter((p) => p.inGame).length, 2);
+  rooms.sweep();
+});
+
+test('sala pública: con 4 jugadores la espera se acorta', () => {
+  const rooms = new RoomManager();
+  const room = rooms.findPublic('battle');
+  const a = new FakeConn();
+  for (const n of ['A', 'B', 'C', 'D']) room.addPlayer(n, n === 'A' ? a : new FakeConn());
+  assert.ok(a.room.autoStartMs! <= PUBLIC_WAIT_CROWD_MS);
+  mock.timers.tick(PUBLIC_WAIT_CROWD_MS);
+  assert.equal(a.room.phase, 'countdown');
+  assert.equal(a.room.mode, 'battle');
+});
+
+test('sala pública: no se puede cambiar el modo ni usar "listo"', () => {
+  const room = new Room('ABCD', { public: true, mode: 'race' });
+  const a = new FakeConn();
+  const id = room.addPlayer('Ana', a);
+  room.setMode(id, 'battle');
+  room.setReady(id, true);
+  assert.equal(a.room.mode, 'race');
+  assert.equal(a.room.phase, 'lobby');
+});
+
+test('si alguien se va antes de empezar, se cancela la cuenta', () => {
+  const room = new Room('ABCD', { public: true, mode: 'race' });
+  const a = new FakeConn();
+  room.addPlayer('Ana', a);
+  const b = new FakeConn();
+  const bId = room.addPlayer('Beto', b);
+  room.removePlayer(bId);
+  assert.equal(a.room.autoStartMs, undefined);
+  mock.timers.tick(PUBLIC_WAIT_MS + 1000);
+  assert.equal(a.room.phase, 'lobby');
+});
+
+test('partida clasificatoria: actualiza el ranking y vuelve a la sala', () => {
+  const store = new Store(':memory:');
+  const ana = store.profile(undefined, 'Ana').creds.id;
+  const beto = store.profile(undefined, 'Beto').creds.id;
+  const room = new Room('ABCD', { public: true, mode: 'race', store });
+  const a = new FakeConn();
+  const b = new FakeConn();
+  const aId = room.addPlayer('Ana', a, ana);
+  const bId = room.addPlayer('Beto', b, beto);
+  mock.timers.tick(PUBLIC_WAIT_MS);
+  mock.timers.tick(3000);
+  const text = a.room.text!.text;
+  typeAll(room, aId, text);
+  typeAll(room, bId, text);
+
+  const snap = a.room;
+  assert.equal(snap.phase, 'results');
+  assert.deepEqual(snap.ratings![aId], { before: 1000, after: 1016 });
+  assert.deepEqual(snap.ratings![bId], { before: 1000, after: 984 });
+  assert.equal(store.leaderboard('race')[0]!.name, 'Ana');
+
+  mock.timers.tick(PUBLIC_RESULTS_MS);
+  assert.equal(a.room.phase, 'lobby');
+  assert.equal(a.room.autoStartMs, PUBLIC_WAIT_MS, 'la siguiente partida se programa sola');
+  room.dispose();
+});
+
+test('el mismo perfil en dos pestañas no puntúa', () => {
+  const store = new Store(':memory:');
+  const ana = store.profile(undefined, 'Ana').creds.id;
+  const room = new Room('ABCD', { store });
+  const a = new FakeConn();
+  const ids = [room.addPlayer('Ana', a, ana), room.addPlayer('Ana', new FakeConn(), ana)];
+  ids.forEach((id) => room.setReady(id, true));
+  mock.timers.tick(3000);
+  const text = a.room.text!.text;
+  ids.forEach((id) => typeAll(room, id, text));
+  assert.equal(a.room.phase, 'results');
+  assert.equal(a.room.ratings, undefined);
+  assert.equal(store.leaderboard('race').length, 0);
+});

@@ -94,11 +94,47 @@ export interface BattleResult {
 
 // ---------- Sala ----------
 
+// ---------- Ranking ----------
+
+export const INITIAL_RATING = 1000;
+
+export interface RatingChange {
+  before: number;
+  after: number;
+}
+
+export interface ModeStats {
+  rating: number;
+  games: number;
+  wins: number;
+  bestWpm: number;
+}
+
+export interface LeaderboardEntry extends ModeStats {
+  id: string;
+  name: string;
+}
+
+export interface ProfileCredentials {
+  id: string;
+  secret: string;
+}
+
+// ---------- Sala ----------
+
 export interface RoomSnapshot {
   code: string;
   phase: Phase;
   mode: GameMode;
+  /** Sala pública (emparejamiento): sin "listo", empieza sola. */
+  public: boolean;
   players: PlayerInfo[];
+  /** Sala pública: milisegundos para que empiece la partida. */
+  autoStartMs?: number;
+  /** Sala pública: milisegundos para volver a la sala tras los resultados. */
+  backToLobbyMs?: number;
+  /** Cambios de puntuación de la última partida, por id de jugador. */
+  ratings?: Record<string, RatingChange>;
   /** Milisegundos que faltan para empezar (en countdown). */
   countdownMs?: number;
 
@@ -119,8 +155,11 @@ export interface RoomSnapshot {
 // ---------- Cliente -> Servidor ----------
 
 export type ClientMessage =
-  /** Crear sala (sin `room`) o unirse/reconectar (con `room`). */
-  | { t: 'hello'; name: string; room?: string; playerId?: string }
+  /**
+   * Crear sala privada (sin `room` ni `quick`), unirse/reconectar (`room`)
+   * o buscar partida pública (`quick`).
+   */
+  | { t: 'hello'; name: string; room?: string; playerId?: string; quick?: GameMode; profile?: ProfileCredentials }
   | { t: 'ready'; ready: boolean }
   | { t: 'mode'; mode: GameMode }
   /** Teclas pulsadas (ver KEY_BACKSPACE / KEY_DELETE_WORD) con número de secuencia. */
@@ -133,6 +172,8 @@ export type ErrorCode = 'room_not_found' | 'room_full' | 'bad_name' | 'bad_messa
 
 export type ServerMessage =
   | { t: 'joined'; you: string; code: string }
+  /** Perfil anónimo nuevo: el cliente debe guardarlo. */
+  | { t: 'profile'; profile: ProfileCredentials }
   | { t: 'room'; room: RoomSnapshot }
   | { t: 'progress'; elapsedMs: number; progress: PlayerProgress[] }
   /** El servidor corrige el estado de escritura del cliente (reconexión, teclas descartadas). */

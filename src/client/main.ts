@@ -1,24 +1,44 @@
 import './style.css';
 import {
-  MAX_NAME_LENGTH,
-  MAX_PLAYERS,
   ROOM_CODE_LENGTH,
   normalizeRoomCode,
   sanitizeName,
   type GameMode,
+  type ProfileCredentials,
   type RoomSnapshot,
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { BattleView } from './battle.ts';
+import { homeView } from './home.ts';
+import { lobbyView } from './lobby.ts';
 import { Net } from './net.ts';
 import { RaceView } from './race.ts';
+import { rankingView } from './ranking.ts';
 import { ResultsView } from './results.ts';
-import { $, MODE_INFO, colorOf, esc, html, storage } from './ui.ts';
+import { html, storage } from './ui.ts';
 
-interface View {
+export interface View {
   el: HTMLElement;
   update?(room: RoomSnapshot): void;
   destroy?(): void;
+}
+
+/** Lo que las pantallas pueden consultar y hacer. */
+export interface AppContext {
+  readonly name: string;
+  readonly you: string | null;
+  readonly error: string | null;
+  readonly profile: ProfileCredentials | null;
+  setName(name: string): void;
+  /** Entrar en una sala privada (`null` = crear una nueva). */
+  join(code: string | null): void;
+  /** Buscar partida pública. */
+  quick(mode: GameMode): void;
+  leave(): void;
+  setReady(ready: boolean): void;
+  setMode(mode: GameMode): void;
+  navigate(path: string): void;
+  fail(error: string): void;
 }
 
 const app = document.getElementById('app')!;
@@ -28,6 +48,8 @@ const state = {
   name: storage.get('mecano:name') ?? '',
   /** Sala en la que estamos (o a la que intentamos entrar). */
   code: null as string | null,
+  /** Modo de la partida pública que estamos buscando. */
+  quick: null as GameMode | null,
   you: null as string | null,
   room: null as RoomSnapshot | null,
   error: null as string | null,
@@ -35,14 +57,30 @@ const state = {
   viewKey: '',
 };
 
+function loadProfile(): ProfileCredentials | null {
+  try {
+    const p = JSON.parse(storage.get('mecano:profile') ?? 'null');
+    return p && typeof p.id === 'string' && typeof p.secret === 'string' ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 const net = new Net(onMessage, onOpen, (status) => {
   banner.hidden = !(status === 'reconnecting' && state.you);
   banner.textContent = 'Conexión perdida. Reconectando…';
 });
 
 function onOpen(): void {
-  const playerId = state.code ? storage.get(`mecano:pid:${state.code}`, true) ?? undefined : undefined;
-  net.send({ t: 'hello', name: state.name, room: state.code ?? undefined, playerId });
+  const playerId = state.code ? (storage.get(`mecano:pid:${state.code}`, true) ?? undefined) : undefined;
+  net.send({
+    t: 'hello',
+    name: state.name,
+    room: state.code ?? undefined,
+    playerId,
+    quick: state.code ? undefined : (state.quick ?? undefined),
+    profile: loadProfile() ?? undefined,
+  });
 }
 
 function onMessage(msg: ServerMessage): void {
@@ -50,9 +88,13 @@ function onMessage(msg: ServerMessage): void {
     case 'joined':
       state.you = msg.you;
       state.code = msg.code;
+      state.quick = null;
       state.error = null;
       storage.set(`mecano:pid:${msg.code}`, msg.you, true);
-      if (location.hash !== `#${msg.code}`) history.replaceState(null, '', `#${msg.code}`);
+      if (location.hash !== `#${msg.code}` || location.pathname !== '/') history.replaceState(null, '', `/#${msg.code}`);
+      return;
+    case 'profile':
+      storage.set('mecano:profile', JSON.stringify(msg.profile));
       return;
     case 'room':
       state.room = msg.room;
@@ -72,28 +114,39 @@ function onMessage(msg: ServerMessage): void {
       return;
     case 'error':
       net.close();
+      resetRoom();
       state.error = msg.msg;
-      state.you = null;
-      state.room = null;
-      state.code = null;
-      history.replaceState(null, '', location.pathname);
       render();
       return;
   }
 }
 
+function resetRoom(): void {
+  state.you = null;
+  state.room = null;
+  state.code = null;
+  state.quick = null;
+  history.replaceState(null, '', '/');
+}
+
 // ---------------------------------------------------------------- acciones
 
-function join(code: string | null): void {
+function validName(): boolean {
   const name = sanitizeName(state.name);
   if (!name) {
     state.error = 'Escribe un apodo para jugar';
     render();
-    return;
+    return false;
   }
   state.name = name;
   storage.set('mecano:name', name);
+  return true;
+}
+
+function connectTo(code: string | null, quick: GameMode | null): void {
+  if (!validName()) return;
   state.code = code;
+  state.quick = quick;
   state.error = null;
   net.connect();
   render();
@@ -102,28 +155,51 @@ function join(code: string | null): void {
 function leave(): void {
   net.send({ t: 'leave' });
   net.close();
-  state.you = null;
-  state.room = null;
-  state.code = null;
-  history.replaceState(null, '', location.pathname);
+  resetRoom();
   render();
 }
 
-function setReady(ready: boolean): void {
-  net.send({ t: 'ready', ready });
-}
-
-function setMode(mode: GameMode): void {
-  net.send({ t: 'mode', mode });
-}
+const ctx: AppContext = {
+  get name() {
+    return state.name;
+  },
+  get you() {
+    return state.you;
+  },
+  get error() {
+    return state.error;
+  },
+  get profile() {
+    return loadProfile();
+  },
+  setName: (name) => (state.name = name),
+  join: (code) => connectTo(code, null),
+  quick: (mode) => {
+    if (state.you) leave();
+    connectTo(null, mode);
+  },
+  leave,
+  setReady: (ready) => net.send({ t: 'ready', ready }),
+  setMode: (mode) => net.send({ t: 'mode', mode }),
+  navigate: (path) => {
+    history.pushState(null, '', path);
+    render();
+  },
+  fail: (error) => {
+    state.error = error;
+    render();
+  },
+};
 
 // ---------------------------------------------------------------- vistas
 
 function render(): void {
   const room = state.room;
   let key: string;
-  if (!room || !state.you) key = state.code !== null || net.status === 'connecting' ? 'connecting' : 'home';
-  else if (room.phase === 'lobby') key = 'lobby';
+  if (!room || !state.you) {
+    if (state.code !== null || state.quick !== null || net.status === 'connecting') key = 'connecting';
+    else key = location.pathname === '/ranking' ? 'ranking' : 'home';
+  } else if (room.phase === 'lobby') key = room.public ? 'lobby-public' : 'lobby';
   else if (room.phase === 'results') key = 'results';
   else key = room.mode;
 
@@ -140,170 +216,36 @@ function render(): void {
 function createView(key: string, room: RoomSnapshot | null): View {
   switch (key) {
     case 'lobby':
-      return lobbyView(room!);
+    case 'lobby-public':
+      return lobbyView(room!, ctx);
     case 'race':
       return new RaceView(room!, state.you!, (k) => net.send({ t: 'keys', k }), leave);
     case 'battle':
       return new BattleView(room!, state.you!, (k, s) => net.send({ t: 'keys', k, s }), leave);
     case 'results':
-      return new ResultsView(room!, state.you!, setReady, setMode, leave);
+      return new ResultsView(room!, state.you!, ctx);
+    case 'ranking':
+      return rankingView(ctx);
     case 'connecting':
-      return { el: html(`<section class="screen center"><p class="muted">Conectando…</p></section>`) };
+      return {
+        el: html(
+          `<section class="screen center"><p class="muted">${state.quick ? 'Buscando partida…' : 'Conectando…'}</p></section>`,
+        ),
+      };
     default:
-      return homeView();
+      return homeView(ctx);
   }
-}
-
-function homeView(): View {
-  const hashCode = normalizeRoomCode(location.hash.slice(1));
-  const el = html(`
-    <section class="screen home">
-      <div class="hero">
-        <h1>Meca<span>no</span>game</h1>
-        <p class="tagline">Carreras de mecanografía en tiempo real con tus amigos</p>
-      </div>
-      <form class="card join-form" autocomplete="off">
-        <label class="field">
-          <span>Tu apodo</span>
-          <input name="name" maxlength="${MAX_NAME_LENGTH}" placeholder="Por ejemplo, Teclitas" value="${esc(state.name)}" required />
-        </label>
-        ${
-          hashCode
-            ? `<button class="btn primary big" type="submit" data-action="join">Entrar en la sala ${esc(hashCode)}</button>
-               <button class="btn ghost" type="button" data-action="create">o crear una sala nueva</button>`
-            : `<button class="btn primary big" type="submit" data-action="create">Crear sala</button>
-               <div class="divider"><span>o únete con un código</span></div>
-               <div class="code-row">
-                 <input name="code" class="code-input" maxlength="${ROOM_CODE_LENGTH}" placeholder="ABCD" aria-label="Código de sala" />
-                 <button class="btn" type="button" data-action="join">Unirse</button>
-               </div>`
-        }
-        <p class="error" role="alert">${state.error ? esc(state.error) : ''}</p>
-      </form>
-      <ul class="how">
-        <li><b>1.</b> Crea una sala y comparte el enlace</li>
-        <li><b>2.</b> Cuando todos estén listos, ¡a escribir!</li>
-        <li><b>3.</b> Gana quien termine primero el texto</li>
-      </ul>
-    </section>`);
-
-  const form = $<HTMLFormElement>(el, 'form');
-  const nameInput = $<HTMLInputElement>(el, 'input[name=name]');
-  const codeInput = el.querySelector<HTMLInputElement>('input[name=code]');
-  nameInput.addEventListener('input', () => (state.name = nameInput.value));
-  codeInput?.addEventListener('input', () => (codeInput.value = normalizeRoomCode(codeInput.value)));
-
-  const act = (action: string | undefined) => {
-    if (action === 'create') return join(null);
-    const code = hashCode || normalizeRoomCode(codeInput?.value ?? '');
-    if (code.length !== ROOM_CODE_LENGTH) {
-      state.error = `El código tiene ${ROOM_CODE_LENGTH} letras`;
-      render();
-      return;
-    }
-    join(code);
-  };
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    act((e.submitter as HTMLElement | null)?.dataset.action ?? (hashCode ? 'join' : 'create'));
-  });
-  el.querySelectorAll<HTMLButtonElement>('button[type=button]').forEach((b) =>
-    b.addEventListener('click', () => act(b.dataset.action)),
-  );
-  codeInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      act('join');
-    }
-  });
-
-  queueMicrotask(() => (state.name ? (codeInput ?? nameInput) : nameInput).focus());
-  return { el };
-}
-
-function lobbyView(room: RoomSnapshot): View {
-  const link = `${location.origin}${location.pathname}#${room.code}`;
-  const el = html(`
-    <section class="screen lobby">
-      <div class="card code-card">
-        <span class="label">Código de sala</span>
-        <div class="code">${esc(room.code)}</div>
-        <button class="btn small copy">Copiar enlace de invitación</button>
-      </div>
-      <div class="modes" role="radiogroup" aria-label="Modo de juego">
-        ${(['race', 'battle'] as GameMode[])
-          .map(
-            (m) => `<button class="mode-card" role="radio" data-mode="${m}">
-              <span class="mode-icon" aria-hidden="true">${MODE_INFO[m].icon}</span>
-              <b>${MODE_INFO[m].name}</b>
-              <span>${MODE_INFO[m].desc}</span>
-            </button>`,
-          )
-          .join('')}
-      </div>
-      <div class="card">
-        <h2 class="players-title">Jugadores <span class="count"></span></h2>
-        <ul class="players"></ul>
-      </div>
-      <button class="btn primary big ready-btn"></button>
-      <p class="hint muted"></p>
-      <button class="btn ghost leave">Salir de la sala</button>
-    </section>`);
-
-  const copyBtn = $<HTMLButtonElement>(el, '.copy');
-  copyBtn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      copyBtn.textContent = '¡Enlace copiado!';
-    } catch {
-      prompt('Copia este enlace:', link);
-    }
-    setTimeout(() => (copyBtn.textContent = 'Copiar enlace de invitación'), 2000);
-  });
-  const readyBtn = $<HTMLButtonElement>(el, '.ready-btn');
-  readyBtn.addEventListener('click', () => setReady(readyBtn.dataset.ready !== 'true'));
-  $(el, '.leave').addEventListener('click', leave);
-  el.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((b) =>
-    b.addEventListener('click', () => setMode(b.dataset.mode as GameMode)),
-  );
-
-  const update = (r: RoomSnapshot) => {
-    el.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((b) => {
-      const selected = b.dataset.mode === r.mode;
-      b.classList.toggle('selected', selected);
-      b.setAttribute('aria-checked', String(selected));
-    });
-    const me = r.players.find((p) => p.id === state.you);
-    const connected = r.players.filter((p) => p.connected);
-    const alone = connected.length <= 1;
-    $(el, '.count').textContent = `${r.players.length}/${MAX_PLAYERS}`;
-    $(el, '.players').innerHTML = r.players
-      .map(
-        (p) => `
-        <li class="player ${p.ready ? 'ready' : ''} ${p.connected ? '' : 'offline'}" style="--c:${colorOf(p.color)}">
-          <i class="dot"></i>
-          <span class="pname">${esc(p.name)}${p.id === state.you ? ' <small>(tú)</small>' : ''}</span>
-          <span class="pstate">${!p.connected ? 'desconectado' : p.ready ? '✓ Listo' : 'esperando'}</span>
-        </li>`,
-      )
-      .join('');
-    readyBtn.dataset.ready = String(!!me?.ready);
-    readyBtn.textContent = alone ? 'Practicar solo' : me?.ready ? 'Cancelar' : '¡Estoy listo!';
-    readyBtn.classList.toggle('waiting', !!me?.ready);
-    $(el, '.hint').textContent = alone
-      ? 'Comparte el enlace con tus amigos, o practica mientras llegan.'
-      : `La ${r.mode === 'battle' ? 'batalla' : 'carrera'} empieza cuando todos estén listos.`;
-  };
-  update(room);
-  return { el, update };
 }
 
 render();
 
 // Si se abre un enlace de invitación y ya conocemos el apodo, entrar directamente
 const initialCode = normalizeRoomCode(location.hash.slice(1));
-if (initialCode.length === ROOM_CODE_LENGTH && sanitizeName(state.name)) join(initialCode);
+if (initialCode.length === ROOM_CODE_LENGTH && sanitizeName(state.name)) ctx.join(initialCode);
 
 window.addEventListener('hashchange', () => {
+  if (!state.you) render();
+});
+window.addEventListener('popstate', () => {
   if (!state.you) render();
 });

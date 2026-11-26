@@ -535,6 +535,50 @@ input {
 .podium.battle .podium-row { grid-template-columns: 44px 1fr repeat(6, auto); }
 .chart .limit { stroke: var(--err); stroke-width: 1.5; stroke-dasharray: 5 4; }
 
+/* ---------- Online y ranking ---------- */
+
+.section-label { font-weight: 600; font-size: 0.9rem; }
+.quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn.quick { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 12px; font-size: 1.05rem; }
+.btn.quick .waiting { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); font-weight: 500; font-size: 0.75rem; min-height: 1.1em; }
+.home-footer { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.home-footer .my-level { margin: 0; font-size: 0.9rem; min-height: 1.4em; }
+.ranking-link { text-decoration: none; display: inline-block; }
+
+.public-card { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.public-card .label { color: var(--muted); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.public-card h2 { font-size: 1.8rem; }
+.public-card p { margin: 0; max-width: 34ch; }
+.public-status { margin-top: 10px; font-size: 1.2rem; font-weight: 600; min-height: 1.6em; }
+.public-status b { color: var(--accent); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.searching { color: var(--muted); }
+.dots::after { content: ''; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+
+.rating-banner { margin: -6px 0 0; font-size: 1rem; }
+.rating-banner.up b, .metric.rating.up small { color: var(--ok); }
+.rating-banner.down b, .metric.rating.down small { color: var(--err); }
+.metric.rating { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.metric.rating small { font-weight: 700; }
+.podium.rated .podium-row { grid-template-columns: 44px 1fr repeat(4, auto); }
+.podium.battle.rated .podium-row { grid-template-columns: 44px 1fr repeat(7, auto); }
+
+.ranking { max-width: 720px; margin: 0 auto; width: 100%; }
+.ranking-head { display: flex; align-items: center; gap: 12px; }
+.ranking-head .back { text-decoration: none; }
+.tabs { display: flex; gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 12px; align-self: flex-start; }
+.tab { font: inherit; font-weight: 600; border: 0; background: transparent; color: var(--muted); padding: 8px 14px; border-radius: 9px; cursor: pointer; }
+.tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.table-card { padding: 6px; overflow-x: auto; }
+.board { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.board th { text-align: left; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; padding: 10px; }
+.board td { padding: 10px; border-top: 1px solid var(--border); }
+.board .pos { width: 3em; font-weight: 700; }
+.board .name { font-weight: 600; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board .num, .board th:nth-child(n + 3) { text-align: right; }
+.board tr.me td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.center-text { text-align: center; padding: 24px; margin: 0; }
+
 /* ---------- Aviso de conexión ---------- */
 
 .banner {
@@ -556,6 +600,8 @@ input {
 @media (max-width: 600px) {
   #app { padding-top: 16px; }
   .modes { grid-template-columns: 1fr; }
+  .podium.rated .podium-row, .podium.battle.rated .podium-row { grid-template-columns: 36px repeat(3, auto); }
+  .board th:nth-child(4), .board td:nth-child(4), .board th:nth-child(5), .board td:nth-child(5) { display: none; }
   .arena { grid-template-columns: 1fr; }
   .rivals { order: -1; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
   .rival { padding: 8px 10px; gap: 4px; }

@@ -46,6 +46,14 @@ jobs:
         run: |
           APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
           flyctl status --app "$APP" > /dev/null 2>&1 || flyctl apps create "$APP"
+      - name: Crear el disco del ranking si todavía no existe
+        if: env.SKIP != '1'
+        run: |
+          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          REGION=$(grep -E '^primary_region *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          if ! flyctl volumes list --app "$APP" --json | grep -qi '"name": *"mecano_data"'; then
+            flyctl volumes create mecano_data --app "$APP" --region "$REGION" --size 1 --yes
+          fi
       - name: Desplegar
         if: env.SKIP != '1'
         # --ha=false: una sola máquina, porque las salas viven en memoria

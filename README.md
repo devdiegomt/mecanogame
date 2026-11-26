@@ -2,9 +2,8 @@
 
 Carreras de mecanografía multijugador en tiempo real, en español.
 
-Crea una sala, comparte el enlace con tus amigos y, cuando todos estén listos, empieza la carrera:
-gana quien termine primero el texto. Al final se ven las palabras por minuto (PPM), la precisión y una
-gráfica de velocidad de cada jugador.
+Juega online con quien esté conectado o crea una sala privada para tus amigos. Hay dos modos (Carrera y
+Batalla) y un ranking con puntuación Elo para cada uno.
 
 ## Modos de juego
 
@@ -17,9 +16,22 @@ mandas un ataque: palabras basura difíciles (ñandú, cigüeña, ¿Qué?…) al
 Los ataques tardan 1,5 s en llegar y, si haces combo mientras tanto, los anulas. Si tu columna pasa de
 12 palabras, quedas eliminado. Gana el último en pie. Jugando solo es un modo supervivencia.
 
+## Online y ranking
+
+- **Jugar online**: eliges modo y el servidor te mete en la sala pública con más gente esperando (o crea
+  una). Sin botón de "listo": con 2 jugadores empieza a los 15 s, con 4 o más a los 5 s, y con 8 al instante.
+  Tras los resultados, la sala vuelve sola al lobby para la siguiente partida.
+- **Salas privadas**: código de 4 letras y enlace de invitación; el modo se elige en el lobby.
+- **Ranking Elo** por modo: todos empiezan con 1000. Cuenta cualquier partida con 2 o más jugadores
+  (pública o privada). Si el mismo perfil está dos veces en una partida, no puntúa.
+- **Perfiles anónimos**: sin registro. El navegador guarda un id y una clave secreta; el servidor sólo
+  guarda el hash de la clave. Borrar los datos del navegador es empezar de cero.
+- Datos en SQLite (`node:sqlite`, incluido en Node 22). En local se guardan en `data/`; en Fly.io, en un
+  volumen montado en `/data`.
+
 ## Cómo funciona
 
-- **Salas privadas** de hasta 8 jugadores con un código de 4 letras (`https://…/#ABCD`).
+- Salas de hasta 8 jugadores.
 - **Servidor autoritativo**: el servidor recibe cada tecla, aplica las mismas reglas que el cliente
   (`src/shared/typing.ts`) y decide el progreso, los PPM y el orden de llegada. Un limitador de ritmo
   impide pegar el texto o mandar teclas a velocidades imposibles.
@@ -69,7 +81,8 @@ Cada push a la rama principal pasa los tests y despliega en Fly.io
    con nombre `FLY_API_TOKEN` y el token como valor.
 4. Ve a la pestaña **Actions**, elige "Tests y despliegue" y pulsa **Run workflow**.
 
-La primera vez crea la app (el nombre está en `fly.toml`) y la despliega. El resumen de la
+La primera vez crea la app (el nombre está en `fly.toml`) y el volumen `mecano_data` de 1 GB para el
+ranking (unos 0,15 $/mes), y lo despliega. El resumen de la
 ejecución muestra la dirección del juego (`https://<app>.fly.dev`).
 
 ### Manual con flyctl
@@ -87,5 +100,6 @@ También funciona en cualquier sitio que ejecute el `Dockerfile` y admita WebSoc
 
 ## Próximos pasos
 
-- Emparejamiento rápido con desconocidos y ranking.
+- Código de recuperación para llevarte tu perfil a otro dispositivo.
+- Ranking semanal e historial de partidas (ya se guardan en la tabla `matches`).
 - Sonidos, temas y textos personalizados por sala.
