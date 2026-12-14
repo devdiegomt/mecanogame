@@ -1,0 +1,13 @@
+# Configuración de Render (Blueprint): https://render.com/docs/blueprint-spec
+# En Render: New → Blueprint → este repositorio → Apply.
+services:
+  - type: web
+    name: mecanogame
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    # Sin despliegue en cada push: desplegar corta las partidas en curso.
+    # Se despliega a mano desde Render o con el flujo de GitHub "Tests y despliegue".
+    autoDeploy: false

@@ -22,7 +22,8 @@ export function rankingView(ctx: AppContext): View {
       </div>
       <div class="card table-card"><div class="table-body"><p class="muted center-text">Cargando…</p></div></div>
       <p class="hint muted">Puntuación Elo: empiezas con 1000 y sube o baja según contra quién ganes o pierdas.
-        Cuentan las partidas con 2 o más jugadores. Tu perfil se guarda en este navegador.</p>
+        Cuentan las partidas con 2 o más jugadores. Tu perfil se guarda en este navegador.
+        En este servidor gratuito el ranking se reinicia cuando el servidor se duerme.</p>
     </section>`);
 
   $(el, '.back').addEventListener('click', (e) => {

@@ -2,14 +2,10 @@ name: Tests y despliegue
 
 on:
   # Los tests se pasan en cada push; el despliegue (que reinicia el servidor y
-  # corta las partidas en curso) sólo en la rama main o a mano desde Actions.
+  # corta las partidas en curso) sólo a mano desde Actions.
   push:
   pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   test:
@@ -27,50 +23,16 @@ jobs:
 
   deploy:
     needs: test
-    # Sólo despliega desde la rama principal del repositorio y si existe el secreto
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == 'main')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Comprobar el token de Fly.io
+      - name: Desplegar en Render
         run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::warning::Falta el secreto FLY_API_TOKEN. Añádelo en Settings > Secrets and variables > Actions para desplegar."
-            echo "SKIP=1" >> "$GITHUB_ENV"
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::warning::Falta el secreto RENDER_DEPLOY_HOOK (Render → servicio → Settings → Deploy Hook). También se puede desplegar a mano desde Render con Manual Deploy."
+            exit 0
           fi
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: env.SKIP != '1'
-      - name: Crear la app si todavía no existe
-        if: env.SKIP != '1'
-        run: |
-          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
-          flyctl status --app "$APP" > /dev/null 2>&1 || flyctl apps create "$APP"
-      - name: Crear el disco del ranking si todavía no existe
-        if: env.SKIP != '1'
-        run: |
-          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
-          REGION=$(grep -E '^primary_region *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
-          if ! flyctl volumes list --app "$APP" --json | grep -qi '"name": *"mecano_data"'; then
-            flyctl volumes create mecano_data --app "$APP" --region "$REGION" --size 1 --yes
-          fi
-      - name: Desplegar
-        if: env.SKIP != '1'
-        # --ha=false: una sola máquina, porque las salas viven en memoria
-        run: flyctl deploy --remote-only --ha=false
-      - name: Comprobar que el juego responde
-        if: env.SKIP != '1'
-        run: |
-          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
-          # La primera petición despierta la máquina; reintentar mientras arranca
-          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "https://$APP.fly.dev/health"
-          echo
-          # El ranking usa la base de datos del volumen
-          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors "https://$APP.fly.dev/api/leaderboard?mode=race"
-          echo
-      - name: Dirección del juego
-        if: env.SKIP != '1'
-        run: |
-          APP=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
-          echo "### 🎮 Juego desplegado en https://$APP.fly.dev" >> "$GITHUB_STEP_SUMMARY"
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK" > /dev/null
+          echo "### 🚀 Despliegue pedido a Render" >> "$GITHUB_STEP_SUMMARY"

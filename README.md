@@ -35,8 +35,8 @@ Batalla) y un ranking con puntuación Elo para cada uno.
   (pública o privada). Si el mismo perfil está dos veces en una partida, no puntúa.
 - **Perfiles anónimos**: sin registro. El navegador guarda un id y una clave secreta; el servidor sólo
   guarda el hash de la clave. Borrar los datos del navegador es empezar de cero.
-- Datos en SQLite (`node:sqlite`, incluido en Node 22). En local se guardan en `data/`; en Fly.io, en un
-  volumen montado en `/data`.
+- Datos en SQLite (`node:sqlite`, incluido en Node 22). En local se guardan en `data/`; en el plan
+  gratuito de Render no son permanentes (ver abajo).
 
 ## Cómo funciona
 
@@ -76,39 +76,24 @@ src/
   client/    interfaz (TypeScript sin framework, Vite)
 ```
 
-## Despliegue en Fly.io
+## Despliegue en Render
 
-### Automático con GitHub Actions (recomendado, sin instalar nada)
+El juego está preparado para el plan gratuito de [Render](https://render.com) (`render.yaml` + `Dockerfile`).
 
-Cada push pasa los tests. El despliegue (que reinicia el servidor y corta las partidas en curso) se
-hace al hacer push a `main` o a mano desde **Actions → Tests y despliegue → Run workflow**
-(`.github/workflows/deploy.yml`). El flujo **Ver registros del servidor** muestra los últimos registros
-y el estado de la máquina. Sólo hay que configurarlo una vez:
+1. Entra en Render con tu cuenta de GitHub.
+2. **New → Blueprint**, elige este repositorio (dale acceso si te lo pide) y pulsa **Apply**.
+3. Al terminar, el juego queda en `https://mecanogame.onrender.com` (o el nombre que asigne Render).
 
-1. Crea una cuenta en [fly.io](https://fly.io) y **añade una tarjeta**: en modo de prueba Fly apaga la
-   máquina cada 5 minutos, y con ella se pierden las partidas en curso.
-2. En el panel de Fly.io, ve a **Tokens** y crea un token de **organización** (`personal`).
-   Cópialo entero (empieza por `FlyV1`).
-3. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**,
-   con nombre `FLY_API_TOKEN` y el token como valor.
-4. Ve a la pestaña **Actions**, elige "Tests y despliegue" y pulsa **Run workflow**.
+Los despliegues no son automáticos en cada push (cortarían las partidas en curso). Para desplegar:
+**Manual Deploy** en Render, o **Actions → Tests y despliegue → Run workflow** si guardas el *Deploy Hook*
+del servicio (Render → Settings → Deploy Hook) como secreto `RENDER_DEPLOY_HOOK` en GitHub.
 
-La primera vez crea la app (el nombre está en `fly.toml`) y el volumen `mecano_data` de 1 GB para el
-ranking (unos 0,15 $/mes), y lo despliega. El resumen de la
-ejecución muestra la dirección del juego (`https://<app>.fly.dev`).
+**Limitaciones del plan gratuito:**
+- El servidor se duerme tras 15 minutos sin visitas y tarda 30-60 s en despertar.
+- No hay disco permanente: la base de datos del ranking se borra cuando el servidor se reinicia o se
+  duerme. Para conservarla haría falta un disco de pago o una base de datos externa.
 
-### Manual con flyctl
-
-```bash
-fly auth login
-fly deploy --ha=false
-```
-
-`--ha=false` es importante: las salas viven en la memoria del servidor, así que tiene que haber
-una sola máquina. La máquina se apaga sola cuando no hay nadie jugando y arranca con la primera visita
-(tarda un par de segundos).
-
-También funciona en cualquier sitio que ejecute el `Dockerfile` y admita WebSockets (Render, Railway…).
+El `fly.toml` se conserva por si se vuelve a Fly.io (necesita una cuenta con tarjeta).
 
 ## Próximos pasos
 
